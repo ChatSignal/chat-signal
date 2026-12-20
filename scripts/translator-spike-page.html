@@ -1,0 +1,131 @@
+<!doctype html>
+<html>
+<head><meta charset="utf-8"><title>Chat Signal — Translator API spike</title></head>
+<body>
+<button id="go-es">es→en</button>
+<button id="go-ja">ja→en</button>
+<pre id="log"></pre>
+<script>
+// Chat Signal — Translator/Language-Detector spike (runs in the page context).
+// Sets window.__SPIKE_RESULT__ when done; the Node driver polls for it and
+// CLICKS the per-pair buttons, because Translator.create() requires a user
+// gesture when the pair's model is 'downloadable' (Chrome enforces
+// consent-by-interaction for model downloads). Each click IS the gesture.
+window.__FIXTURES__ = {{FIXTURES}};
+
+const R = {
+  userAgent: navigator.userAgent,
+  isSecureContext: window.isSecureContext,
+  hasLanguageDetector: typeof LanguageDetector !== 'undefined',
+  hasTranslator: typeof Translator !== 'undefined',
+  detector: { availability: null, availabilityRetry: null, createAttempt: null, error: null, results: [] },
+  translators: {},   // pair -> { availability, createMs, createSucceeded, downloads, error, translations: [], secondCreateNoGesture: null }
+  timings: { detectorCreateMs: null },
+  progress: 'start',
+  done: false,
+};
+window.__SPIKE_RESULT__ = R;
+const now = () => performance.now();
+const mark = (s) => { R.progress = s; };
+const log = (s) => { document.getElementById('log').textContent += s + '\n'; };
+
+// --- Language Detector: availability, one delayed retry, and a create()
+// attempt even when 'unavailable' (to capture the underlying reason). ---
+(async () => {
+  try {
+    mark('detector.availability');
+    R.detector.availability = await LanguageDetector.availability();
+    if (R.detector.availability === 'unavailable') {
+      await new Promise(r => setTimeout(r, 10_000));
+      R.detector.availabilityRetry = await LanguageDetector.availability();
+    }
+    mark('detector.create');
+    const t0 = now();
+    const d = await LanguageDetector.create();
+    R.timings.detectorCreateMs = Math.round(now() - t0);
+    R.detector.createAttempt = 'succeeded';
+    mark('detecting');
+    for (const f of window.__FIXTURES__) {
+      const s0 = now();
+      const res = await d.detect(f.text);
+      R.detector.results.push({
+        lang: f.lang, text: f.text,
+        top: res[0] ? { language: res[0].detectedLanguage, confidence: +res[0].confidence.toFixed(3) } : null,
+        ms: +(now() - s0).toFixed(1),
+      });
+    }
+  } catch (e) {
+    R.detector.error = String(e && e.message || e);
+    R.detector.createAttempt = 'failed';
+  }
+})();
+
+// --- Translator pair run: must be called from a user-gesture handler. ---
+async function runPair(p) {
+  const key = `${p.source}→${p.target}`;
+  const entry = R.translators[key] = R.translators[key] || {
+    availability: null, createMs: null, downloads: null, error: null,
+    translations: [], secondCreateNoGesture: null,
+  };
+  entry.startedAt = now();
+  try {
+    entry.availability = await Translator.availability({ sourceLanguage: p.source, targetLanguage: p.target });
+    if (entry.availability === 'unavailable') { mark(`translator ${key}.unavailable`); return; }
+
+    mark(`translator ${key}.create`);
+    const t0 = now();
+    const translator = await Translator.create({
+      sourceLanguage: p.source,
+      targetLanguage: p.target,
+      monitor(m) {
+        m.addEventListener('downloadprogress', (e) => {
+          entry.downloads = entry.downloads || [];
+          entry.downloads.push(+(e.loaded || 0).toFixed(2));
+        });
+      },
+    });
+    entry.createMs = Math.round(now() - t0);
+    entry.createSucceeded = true;
+    log(`${key}: created in ${entry.createMs}ms`);
+
+    mark(`translator ${key}.translating`);
+    for (const f of window.__FIXTURES__) {
+      if (f.lang !== p.source) continue;
+      const s0 = now();
+      const out = await translator.translate(f.text);
+      entry.translations.push({ text: f.text, translated: out, ms: +(now() - s0).toFixed(1) });
+    }
+
+    // Post-download behavior: can a SECOND create() succeed WITHOUT a gesture
+    // now that the pair is downloaded? (Informs the pipeline design.)
+    try {
+      const t1 = now();
+      const t2 = await Translator.create({ sourceLanguage: p.source, targetLanguage: p.target });
+      entry.secondCreateNoGesture = { ok: true, ms: Math.round(now() - t1) };
+      void t2;
+    } catch (e2) {
+      entry.secondCreateNoGesture = { ok: false, error: String(e2 && e2.message || e2) };
+    }
+  } catch (e) {
+    entry.error = String(e && e.message || e);
+  }
+  mark(`translator ${key}.done`);
+}
+
+document.getElementById('go-es').addEventListener('click', () => runPair({ source: 'es', target: 'en' }));
+document.getElementById('go-ja').addEventListener('click', () => runPair({ source: 'ja', target: 'en' }));
+
+// Availability-only probe for the pairs we do NOT download during the spike.
+(async () => {
+  for (const [s, t] of [['fr', 'en'], ['de', 'en'], ['pt', 'en']]) {
+    try {
+      R.translators[`${s}→${t}`] = { availability: await Translator.availability({ sourceLanguage: s, targetLanguage: t }) };
+    } catch (e) {
+      R.translators[`${s}→${t}`] = { availability: null, error: String(e && e.message || e) };
+    }
+  }
+  mark('awaiting-button-clicks');
+})();
+</script>
+</body>
+</html>
