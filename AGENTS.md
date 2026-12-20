@@ -49,6 +49,7 @@ Content Script → Background Worker → Sidebar UI → WASM Engine
 - **scripts/**: Build automation and asset generation
   - `scripts/promo-image.mjs`: Generate 440x280 promotional image via sharp
   - `scripts/screenshot.mjs`: Generate 1280x800 CWS screenshots via Playwright
+  - `scripts/smoke-extension.mjs`: Load the real unpacked extension in Playwright Chromium and verify WASM + encoder initialize from the extension origin (regression guard for manifest/resource changes)
 
 ## Build Commands
 
@@ -82,17 +83,15 @@ There are 18 unit tests in `wasm-engine/src/lib.rs` covering:
 npm run test:js
 ```
 
-There are 42 JS tests across 10 suites covering:
-- Content-script extraction (3 tests)
-- LLM fallback sentiment (3 tests)
-- Options page settings (2 tests)
-- Sidebar helpers (4 tests)
-- Storage manager (9 tests: save, load, delete, clear, stats, MAX_SESSIONS cap)
-- ValidationHelpers: validateMessages (6 tests)
-- ValidationHelpers: validateAnalysisResult (5 tests)
-- ValidationHelpers: validateSettings (6 tests)
-- DOMHelpers: escapeHtml (3 tests)
-- DOMHelpers: DOMPURIFY_CONFIG (1 test)
+There are 110 JS tests covering (highlights):
+- Content-script extraction + container-ownership frame guard
+- LLM adapter: fallback sentiment, prompt-injection hardening, structured-JSON parsing (responseConstraint path), OOV coercion, mood↔signal reconciliation
+- Options page settings
+- Sidebar helpers
+- Storage manager (save, load, delete, clear, stats, MAX_SESSIONS cap)
+- ValidationHelpers: validateMessages / validateAnalysisResult / validateSettings / createMessageDeduper
+- DOMHelpers: escapeHtml, DOMPURIFY_CONFIG
+- Nano fixture replay (tests/fixtures/nano-batches.json)
 
 ## Key Files
 

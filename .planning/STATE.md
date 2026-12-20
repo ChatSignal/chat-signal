@@ -55,17 +55,17 @@ None.
 
 ### Blockers/Concerns
 
-- ~~**HIGH-1:** LLM prompt injection~~ → RESOLVED 2026-09-06 (`bb5ea62`): sanitizeChatSample + untrusted-data fences + anti-instruction system messages + last-match parser + reconcileMoodWithSignals polarity cross-check + strict hasSummaryFormat; +20 adversarial tests (63/63 passing).
-- **HIGH-2 (partial):** MiniLM pinned to HF commit `751bff37182d3f1213fa05d7196b954e230abad9` (`49052f1`); Dependabot configured. Remaining open: `libs/web-llm/index.js` provenance/hash unrecorded; WebLLM 400MB weight pinning unverified; `package-lock.json` still git-ignored; MiniLM bundling unevaluated.
-- **MEDIUM (open):** CHAT_MESSAGES no sender validation + global broadcast — two streams in two windows mix into one session. Fix with port-based per-tab routing.
-- **MEDIUM (open):** `chrome.storage.onChanged` path skips `validateSettings`; options-page AI toggle bypasses consent disclosure + disk-space check.
-- ~~v2.3 export nits~~ → RESOLVED: revokeObjectURL deferred, platform whitelisted, export menu hidden on backdrop-close/new-session, semantic buckets captured for export, +5 export tests.
-- Security review upgraded GPU-scheduler finding: scheduler never serializes SLM access and `registerDevice` has zero callers — decide wire-up vs delete in Phase 16 (note: STATE.md previously logged this as accepted low-risk tech debt).
-- sidePanel incognito behavior is MEDIUM confidence — deferred VERIF-01 from v1.1, resolved per CWS launch (v2.1) per CLAUDE.md.
+- ~~**HIGH-1:** LLM prompt injection~~ → RESOLVED (`bb5ea62`).
+- ~~**HIGH-2:** Runtime model unverified~~ → RESOLVED (`49052f1` + `4b872ca` + `9daadd0` pin/provenance; `7ee5a11` bundles MiniLM locally — no runtime download at all).
+- ~~**MEDIUM:** no sender validation / cross-window mixing~~ → RESOLVED 2026-09-07 (`445a8b1` — sender.id + sender.tab checks, per-window sourceWindowId routing).
+- ~~**MEDIUM:** onChanged validation bypass + consent asymmetry~~ → RESOLVED 2026-09-07 (`e9bddcc` applyValidatedSettings shared; `3906104` consent tidy).
+- ~~v2.3 export nits~~ → RESOLVED.
+- ~~GPU scheduler judgment~~ → KEPT-as-designed (encoder is sole consumer; Nano uses Chrome's own stack, not the page's WebGPU device).
+- sidePanel incognito behavior is MEDIUM confidence — deferred VERIF-01 from v1.1, resolved per CWS launch (v2.1) per AGENTS.md.
 - v1.2 tech debt accepted: keyword-not-semantic buckets to LLM (low), orphaned exports (trivial).
 
 ## Session Continuity
 
-Last session: 2026-09-06
-Stopped at: HIGH-1 closed (bb5ea62); HIGH-2 partial — MiniLM pinned, remaining: web-llm/DOMPurify provenance+hashes, lockfile commit, WebLLM weight pinning, MiniLM bundling evaluation; v2.3 export nits pending.
+Last session: 2026-09-07
+Stopped at: v2.4 Security Review Hardening milestone COMPLETE (all 4 phases). v2.1.0 tagged + released; CWS re-submission under review. Standing deferred item: observer-idle-pause "free win" (15.1 full idle optimization, deliberately deferred per minimal-now/idle-later); GPU scheduler KEPT by design. Next: v2.5 backlog per AGENTS.md (analytics/telemetry, onboarding, etc.).
 Resume file: None
