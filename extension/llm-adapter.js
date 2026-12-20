@@ -99,33 +99,92 @@ function createFallbackEngine() {
  * The Prompt API session is stateful; sharing one across calls bloated latency
  * ~7x. The base session is never prompted directly — each call clones it and
  * destroys the clone.
+ *
+ * System prompts are installed ONCE via initialPrompts on a per-prompt base
+ * session (clones inherit them), so the system instruction lives in its own
+ * turn instead of being folded into the same string as the untrusted chat
+ * data. Calls may also pass responseConstraint (JSON Schema, Chrome 137+) for
+ * structured output; if the running build rejects it, the call transparently
+ * retries without the constraint and the keyword-scan parser takes over.
  */
 async function createNanoEngine(progressCallback = null) {
-  const base = await LanguageModel.create({
-    expectedInputs: [{ type: 'text', languages: ['en'] }],
-    expectedOutputs: [{ type: 'text', languages: ['en'] }],
-    monitor(m) {
-      m.addEventListener('downloadprogress', (e) => {
-        if (progressCallback) progressCallback({ progress: e.loaded || 0, text: 'Downloading on-device AI…' });
-      });
+  const createSession = async (initialPrompts) => {
+    const options = {
+      expectedInputs: [{ type: 'text', languages: ['en'] }],
+      expectedOutputs: [{ type: 'text', languages: ['en'] }],
+      monitor(m) {
+        m.addEventListener('downloadprogress', (e) => {
+          if (progressCallback) progressCallback({ progress: e.loaded || 0, text: 'Downloading on-device AI…' });
+        });
+      }
+    };
+    if (initialPrompts) options.initialPrompts = initialPrompts;
+    return LanguageModel.create(options);
+  };
+
+  // Plain base (no system prompt) — used when a call carries no system message
+  // or when initialPrompts session creation fails on this Chrome build.
+  const plainBase = await createSession(null);
+  const supportsClone = typeof plainBase.clone === 'function';
+
+  // One base session per distinct system prompt; clones inherit the
+  // initialPrompts so the system instruction is never re-sent (or re-typed
+  // into the user turn) per call. Values may be null after a failed create —
+  // cached so we don't retry the failing path on every call.
+  const basesBySystemPrompt = new Map();
+
+  const getBase = async (systemPrompt) => {
+    if (!systemPrompt) return plainBase;
+    if (basesBySystemPrompt.has(systemPrompt)) return basesBySystemPrompt.get(systemPrompt);
+    let base = null;
+    try {
+      base = await createSession([{ role: 'system', content: systemPrompt }]);
+    } catch (err) {
+      console.warn('[LLM] initialPrompts session unavailable, folding system prompt into the user turn:', err);
     }
-  });
-  const supportsClone = typeof base.clone === 'function';
+    basesBySystemPrompt.set(systemPrompt, base);
+    return base;
+  };
+
   return {
     _isNano: true,
-    _base: base,
+    _base: plainBase,
     chat: {
       completions: {
-        create: async ({ messages }) => {
-          // Fold the system + user turns into one prompt. The prompts already
-          // carry the untrusted-data fence and anti-instruction wording verbatim.
-          const text = (messages || []).map(m => m.content).filter(Boolean).join('\n\n');
-          const s = supportsClone ? await base.clone() : base;
+        create: async ({ messages, responseConstraint }) => {
+          const all = messages || [];
+          const systemPrompt = all.filter(m => m.role === 'system').map(m => m.content).filter(Boolean).join('\n\n');
+          const userText = all.filter(m => m.role !== 'system').map(m => m.content).filter(Boolean).join('\n\n');
+
+          const base = await getBase(systemPrompt);
+          let session;
+          let promptText;
+          if (base) {
+            session = supportsClone ? await base.clone() : base;
+            promptText = userText;
+          } else {
+            // Legacy fold: system + user share one turn (older builds only).
+            session = supportsClone ? await plainBase.clone() : plainBase;
+            promptText = systemPrompt ? `${systemPrompt}\n\n${userText}` : userText;
+          }
+
           try {
-            const content = await s.prompt(text);
+            let content;
+            if (responseConstraint) {
+              try {
+                content = await session.prompt(promptText, { responseConstraint });
+              } catch (err) {
+                // Constraint unsupported/failed on this build — retry plain once;
+                // the keyword-scan parser still validates whatever comes back.
+                console.warn('[LLM] responseConstraint failed, retrying without it:', err);
+                content = await session.prompt(promptText);
+              }
+            } else {
+              content = await session.prompt(promptText);
+            }
             return { choices: [{ message: { content } }] };
           } finally {
-            if (supportsClone) { try { s.destroy(); } catch (_) {} }
+            if (supportsClone) { try { session.destroy(); } catch (_) {} }
           }
         }
       }
@@ -372,10 +431,8 @@ ${sampleMessages}
 
 Classify the overall mood as ONE of: excited, positive, angry, negative, confused, neutral
 
-Respond in this exact format:
-MOOD: [mood]
-CONFIDENCE: [0.0-1.0]
-REASON: [one sentence explanation]`;
+Respond ONLY with a single JSON object and nothing else:
+{"mood": "<excited|positive|angry|negative|confused|neutral>", "confidence": <0.0-1.0>, "reason": "<one sentence explanation>"}`;
 
     const response = await engine.chat.completions.create({
       messages: [
@@ -389,7 +446,13 @@ REASON: [one sentence explanation]`;
         }
       ],
       temperature: 0.3,
-      max_tokens: 60
+      max_tokens: 60,
+      // Structured output (Prompt API responseConstraint, Chrome 137+): the
+      // model is constrained to this JSON shape, which removes the
+      // garbage/echo response class the keyword-scan parser existed for. The
+      // parser still validates everything; the constraint is an upstream
+      // guarantee, not a trust boundary.
+      responseConstraint: SENTIMENT_RESPONSE_SCHEMA
     });
 
     const parsed = parseSentimentResponse(response.choices[0].message.content);
@@ -519,14 +582,97 @@ function buildSignalSummary(signals) {
 }
 
 /**
+ * Valid mood vocabulary (shared by the JSON and keyword-scan parsers).
+ */
+const VALID_MOODS = ['excited', 'positive', 'angry', 'negative', 'confused', 'neutral'];
+
+/**
+ * JSON Schema passed as responseConstraint so the Prompt API constrains the
+ * sentiment response to this shape (structured output, Chrome 137+).
+ * `reason` is required so a genuinely-neutral verdict still carries a
+ * non-empty summary and isn't miscounted as a garbage response.
+ */
+const SENTIMENT_RESPONSE_SCHEMA = {
+  type: 'object',
+  properties: {
+    mood: { type: 'string', enum: VALID_MOODS },
+    confidence: { type: 'number' },
+    reason: { type: 'string' }
+  },
+  required: ['mood', 'reason'],
+  additionalProperties: false
+};
+
+/**
+ * Parse a JSON-structured sentiment response (responseConstraint path).
+ * Tolerates fenced or prose-wrapped JSON. Returns null whenever the response
+ * isn't a valid, in-vocabulary sentiment object so the caller can fall back
+ * to the keyword-scan parser — the constraint is an upstream guarantee, not a
+ * trust boundary.
+ */
+function tryParseSentimentJson(response) {
+  if (typeof response !== 'string') return null;
+
+  let text = response.trim();
+  const fence = text.match(/```(?:json)?\s*([\s\S]*?)```/i);
+  if (fence) text = fence[1].trim();
+
+  let candidate = text;
+  let obj = null;
+  try {
+    obj = JSON.parse(candidate);
+  } catch (_) {
+    // Prose-wrapped: extract the first flat {...} block (schema output has no
+    // nesting, so a brace-matching scan is safe here).
+    const braces = text.match(/\{[^{}]*\}/);
+    if (!braces) return null;
+    try {
+      obj = JSON.parse(braces[0]);
+    } catch (_) {
+      return null;
+    }
+  }
+
+  if (!obj || typeof obj !== 'object' || Array.isArray(obj)) return null;
+
+  const mood = typeof obj.mood === 'string' ? obj.mood.trim().toLowerCase() : '';
+  // Out-of-vocabulary mood → not a valid structured answer; let the caller
+  // fall back (keeps OOV coercion behavior identical across both parsers).
+  if (!VALID_MOODS.includes(mood)) return null;
+
+  let confidence = 0.5;
+  if (typeof obj.confidence === 'number' && Number.isFinite(obj.confidence)) {
+    confidence = obj.confidence;
+  } else if (typeof obj.confidence === 'string' && obj.confidence.trim() !== '') {
+    const n = parseFloat(obj.confidence);
+    if (Number.isFinite(n)) confidence = n;
+  }
+  // Tolerate a 0-100 scale slip (e.g. 87 → 0.87); clamp to [0, 1].
+  if (confidence > 1 && confidence <= 100) confidence = confidence / 100;
+  confidence = Math.min(1, Math.max(0, confidence));
+
+  const reason = typeof obj.reason === 'string' ? obj.reason.trim() : '';
+  return { mood, confidence, summary: reason, emoji: MOOD_EMOJIS[mood] || '😐' };
+}
+
+/**
  * Parse structured sentiment response from LLM using keyword-scan regex.
  * Handles the model's conversational preamble by searching for keywords anywhere
  * in the response, not just at line start.
+ *
+ * Tries the structured-JSON path first (responseConstraint responses), then
+ * falls back to the keyword scan for plain-text responses from builds without
+ * structured output.
  */
 function parseSentimentResponse(response) {
   if (typeof response !== 'string') {
     return { mood: 'neutral', confidence: 0.5, summary: '', emoji: MOOD_EMOJIS.neutral };
   }
+
+  // Structured-output path (responseConstraint) — JSON in, validated object out.
+  const fromJson = tryParseSentimentJson(response);
+  if (fromJson) return fromJson;
+
   // Prefer the LAST MOOD occurrence: the model's real structured answer follows
   // any conversational preamble (or echoed input), so the final token wins.
   const moodMatches = [...response.matchAll(/MOOD:\s*([a-z]+)/gi)];
@@ -540,7 +686,7 @@ function parseSentimentResponse(response) {
     return { mood: 'neutral', confidence: 0.5, summary: '', emoji: MOOD_EMOJIS.neutral };
   }
 
-  const validMoods = ['excited', 'positive', 'angry', 'negative', 'confused', 'neutral'];
+  const validMoods = VALID_MOODS;
   let mood = (moodMatch[1] || '').trim().toLowerCase();
   if (!validMoods.includes(mood)) mood = 'neutral';
 
@@ -707,6 +853,7 @@ export {
   sanitizeChatSample,
   buildSummaryPrompt,
   parseSentimentResponse,
+  tryParseSentimentJson,
   hasSummaryFormat,
   reconcileMoodWithSignals
 };
