@@ -3,7 +3,7 @@
 All notable changes to Chat Signal are documented here. This project
 follows semantic versioning.
 
-## [Unreleased]
+## [2.3.0] — 2026-12-20
 
 ### Added
 - **Multilingual chat support (opt-in)**: non-English messages are translated
