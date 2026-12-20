@@ -207,6 +207,14 @@ export function validateSettings(settings) {
   if (settings.multilingualEnabled !== undefined && typeof settings.multilingualEnabled !== 'boolean') {
     throw new Error('multilingualEnabled must be a boolean');
   }
+
+  // chatLanguageHint is optional: empty string = auto-detect, otherwise a
+  // BCP-47 tag used as the fallback when detection is unavailable.
+  if (settings.chatLanguageHint !== undefined) {
+    if (typeof settings.chatLanguageHint !== 'string' || settings.chatLanguageHint.length > 10) {
+      throw new Error('chatLanguageHint must be a string of at most 10 characters');
+    }
+  }
   
   return true;
 }

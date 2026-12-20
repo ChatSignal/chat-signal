@@ -7,7 +7,7 @@ import { safeSetHTML, DOMPURIFY_CONFIG, escapeHtml, safeCreateElement } from './
 import { initEncoderWithRetry, scheduleEncode, getEncoderState, getBackendInfo, resetEncoder } from './encoder-adapter.js';
 import { buildPrototypes, classifyBatch, isSemanticReady, setSemanticMode, setKeywordMode, getMode } from './cosine-router.js';
 import { ROUTING_CONFIG } from './routing-config.js';
-import { DEFAULT_SETTINGS } from '../settings-defaults.js';
+import { DEFAULT_SETTINGS, LANGUAGE_DISPLAY_NAMES } from '../settings-defaults.js';
 import { validateMessages as _validateMessages, validateAnalysisResult as _validateAnalysisResult, validateSettings as _validateSettings, createMessageDeduper } from './utils/ValidationHelpers.js';
 import { initTranslation, isTranslationInitialized, detectLanguage, getPairAvailability, createTranslator, translateTexts, resetTranslation } from './translation-adapter.js';
 
@@ -1081,13 +1081,9 @@ const translationConsent = {
 };
 
 // Common chat languages → display names. Unknown tags fall back to the raw tag.
-const LANGUAGE_NAMES = {
-  ar: 'Arabic', de: 'German', en: 'English', es: 'Spanish', fr: 'French',
-  hi: 'Hindi', id: 'Indonesian', it: 'Italian', ja: 'Japanese', ko: 'Korean',
-  ms: 'Malay', nl: 'Dutch', pl: 'Polish', pt: 'Portuguese', ru: 'Russian',
-  th: 'Thai', tl: 'Tagalog', tr: 'Turkish', vi: 'Vietnamese',
-  'zh-CN': 'Chinese (Simplified)', 'zh-TW': 'Chinese (Traditional)', zh: 'Chinese'
-};
+// Language display names come from settings-defaults.js (LANGUAGE_DISPLAY_NAMES),
+// shared with the options page hint selector. Unknown tags fall back to the
+// base subtag, then the raw tag.
 
 // Pure + exported for testing: given a detected language and the current
 // consent state, what should happen?
@@ -1105,7 +1101,7 @@ function translationDecision(detectedLang, { enabled, dismissedLangs, downloadin
 // Pure + exported for testing: BCP-47 tag → display name (raw tag as fallback).
 function languageDisplayName(tag) {
   if (!tag || typeof tag !== 'string') return 'the chat language';
-  return LANGUAGE_NAMES[tag] || LANGUAGE_NAMES[tag.split('-')[0]] || tag;
+  return LANGUAGE_DISPLAY_NAMES[tag] || LANGUAGE_DISPLAY_NAMES[tag.split('-')[0]] || tag;
 }
 
 function showTranslationNotice(lang) {
@@ -1173,7 +1169,7 @@ if (!isTestEnv && translationDismissBtn) {
 // gesture needed). Downloadable pairs are left untranslated here; the consent
 // flow (maybeOfferTranslationForLang) asks the user. Every failure degrades to
 // the original text.
-async function enrichMessagesWithTranslation(messages) {
+async function enrichMessagesWithTranslation(messages, hintLanguage = null) {
   if (!Array.isArray(messages) || messages.length === 0) return (messages || []).slice();
 
   try {
@@ -1185,9 +1181,13 @@ async function enrichMessagesWithTranslation(messages) {
   }
 
   // 1) Detect languages in parallel (null = unknown/unavailable).
-  const langs = await Promise.all(messages.map((m) =>
+  const detected = await Promise.all(messages.map((m) =>
     detectLanguage(m && m.text).catch(() => null)
   ));
+
+  // Fallback: when detection yields nothing and the user set a hint, use it.
+  // The hint is a fallback only — per-message detection wins where available.
+  const langs = detected.map((l) => l || hintLanguage || null);
 
   // 2) Group non-English message indexes by language.
   const byLang = new Map();
@@ -1298,7 +1298,7 @@ if (!isTestEnv) {
       // messages BEFORE analysis; otherwise messages flow through unchanged.
       // Both paths converge on appendAndProcess().
       if (settings.multilingualEnabled) {
-        enrichMessagesWithTranslation(freshMessages)
+        enrichMessagesWithTranslation(freshMessages, settings.chatLanguageHint || null)
           .then((enriched) => appendAndProcess(enriched))
           .catch((err) => {
             console.warn('[Sidebar] translation enrichment failed, using originals:', err);

@@ -29,6 +29,7 @@ function createElement(initial = {}) {
       }
     },
     addEventListener: () => {},
+    appendChild: () => {},
     closest: () => ({ appendChild: () => {} })
   };
   // Mimic real DOM: input.value always coerces to string
@@ -71,7 +72,10 @@ function setupOptionsDom() {
   globalThis.document = {
     getElementById: (id) => elements[id] || createElement(),
     addEventListener: () => {},
-    querySelectorAll: () => []
+    querySelectorAll: () => [],
+    // Options.js creates <option> elements when populating the language-hint
+    // select at load.
+    createElement: () => createElement()
   };
 
   const storageState = { settings: null };
@@ -116,7 +120,8 @@ describe('options helpers', () => {
       analysisWindowSize: 500,
       inactivityTimeout: 120,
       aiSummariesEnabled: true,
-      multilingualEnabled: true
+      multilingualEnabled: true,
+      chatLanguageHint: 'es'
     };
 
     helpers.setInputValues(settings);

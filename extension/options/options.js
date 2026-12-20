@@ -1,6 +1,6 @@
 // Options page for Chat Signal settings
 
-import { DEFAULT_SETTINGS } from '../settings-defaults.js';
+import { DEFAULT_SETTINGS, LANGUAGE_DISPLAY_NAMES } from '../settings-defaults.js';
 
 // DOM elements
 const form = document.getElementById('settings-form');
@@ -17,7 +17,8 @@ const inputs = {
   analysisWindowSize: document.getElementById('analysis-window-size'),
   inactivityTimeout: document.getElementById('inactivity-timeout'),
   aiSummariesEnabled: document.getElementById('ai-summaries-toggle'),
-  multilingualEnabled: document.getElementById('multilingual-toggle')
+  multilingualEnabled: document.getElementById('multilingual-toggle'),
+  chatLanguageHint: document.getElementById('chat-language-hint')
 };
 
 // Value display elements
@@ -67,6 +68,7 @@ function setInputValues(settings) {
   if (inputs.inactivityTimeout) inputs.inactivityTimeout.value = settings.inactivityTimeout;
   if (inputs.aiSummariesEnabled) inputs.aiSummariesEnabled.checked = !!settings.aiSummariesEnabled;
   if (inputs.multilingualEnabled) inputs.multilingualEnabled.checked = !!settings.multilingualEnabled;
+  if (inputs.chatLanguageHint) inputs.chatLanguageHint.value = settings.chatLanguageHint || '';
   updateDisplays(settings);
 }
 
@@ -113,7 +115,7 @@ function validateInputValues(values) {
 // Show/hide inline validation errors using existing .setting-warning class
 function showValidationErrors(errors) {
   Object.keys(inputs).forEach(key => {
-    if (key === 'aiSummariesEnabled' || key === 'multilingualEnabled') return; // Skip non-numeric toggles
+    if (key === 'aiSummariesEnabled' || key === 'multilingualEnabled' || key === 'chatLanguageHint') return; // Skip non-numeric controls
     const input = inputs[key];
     const warningId = `${input.id}-warning`;
     let warningEl = document.getElementById(warningId);
@@ -196,7 +198,7 @@ function showStatus(message, type) {
 
 // Event listeners for real-time value display updates and validation
 Object.keys(inputs).forEach(key => {
-  if (key === 'aiSummariesEnabled' || key === 'multilingualEnabled') return; // Toggles have their own handlers
+  if (key === 'aiSummariesEnabled' || key === 'multilingualEnabled' || key === 'chatLanguageHint') return; // Have their own handlers
   inputs[key].addEventListener('input', () => {
     const values = getInputValues();
     updateDisplays(values);
@@ -217,6 +219,35 @@ if (inputs.multilingualEnabled) {
     } catch (error) {
       console.error('Failed to save multilingual toggle:', error);
       showStatus('Failed to save multilingual setting', 'error');
+    }
+  });
+}
+
+// Chat language hint select — populated from the shared language map,
+// auto-saves on change.
+if (inputs.chatLanguageHint) {
+  const hintSelect = inputs.chatLanguageHint;
+  const autoOption = document.createElement('option');
+  autoOption.value = '';
+  autoOption.textContent = 'Auto-detect (recommended)';
+  hintSelect.appendChild(autoOption);
+  Object.entries(LANGUAGE_DISPLAY_NAMES).forEach(([tag, name]) => {
+    if (tag === 'en') return; // English needs no translation
+    const option = document.createElement('option');
+    option.value = tag;
+    option.textContent = name;
+    hintSelect.appendChild(option);
+  });
+
+  hintSelect.addEventListener('change', async () => {
+    try {
+      const existing = await chrome.storage.sync.get('settings');
+      const updated = { ...existing.settings, chatLanguageHint: hintSelect.value };
+      await chrome.storage.sync.set({ settings: updated });
+      showStatus(hintSelect.value ? 'Chat language hint saved' : 'Chat language hint cleared', 'success');
+    } catch (error) {
+      console.error('Failed to save chat language hint:', error);
+      showStatus('Failed to save chat language hint', 'error');
     }
   });
 }

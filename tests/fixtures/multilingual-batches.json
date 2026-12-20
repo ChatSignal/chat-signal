@@ -1,0 +1,42 @@
+{
+  "description": "Multilingual chat batches for replaying the translation pipeline (enrich -> analysis view -> restore). The fake detector in the replay test keys off these exact texts; the fake translator prefixes with '[en] '.",
+  "batches": [
+    {
+      "name": "spanish stream, mixed buckets",
+      "messages": [
+        { "id": "es-q1", "text": "¿cómo funciona esto?", "author": "luna_plays", "timestamp": 1712071200000 },
+        { "id": "es-b1", "text": "no me funciona el stream", "author": "gamer_mx", "timestamp": 1712071202000 },
+        { "id": "es-r1", "text": "por favor agrega esa función", "author": "sofi_gg", "timestamp": 1712071204000 },
+        { "id": "es-g1", "text": "vamos que se puede", "author": "pato_88", "timestamp": 1712071206000 },
+        { "id": "en-1", "text": "how does this work?", "author": "viewer_en", "timestamp": 1712071208000 }
+      ]
+    },
+    {
+      "name": "japanese stream",
+      "messages": [
+        { "id": "ja-q1", "text": "これはどうやって動くの？", "author": "yuki_sora", "timestamp": 1712071300000 },
+        { "id": "ja-r1", "text": "この機能を追加してほしい", "author": "kenji_t", "timestamp": 1712071302000 },
+        { "id": "ja-g1", "text": "すごい！", "author": "hana_mg", "timestamp": 1712071304000 }
+      ]
+    },
+    {
+      "name": "english-only control",
+      "messages": [
+        { "id": "en-2", "text": "not working for me", "author": "tester_1", "timestamp": 1712071400000 },
+        { "id": "en-3", "text": "can you add this feature?", "author": "tester_2", "timestamp": 1712071402000 }
+      ]
+    }
+  ],
+  "expectedDetector": {
+    "¿cómo funciona esto?": "es",
+    "no me funciona el stream": "es",
+    "por favor agrega esa función": "es",
+    "vamos que se puede": "es",
+    "how does this work?": "en",
+    "これはどうやって動くの？": "ja",
+    "この機能を追加してほしい": "ja",
+    "すごい！": "ja",
+    "not working for me": "en",
+    "can you add this feature?": "en"
+  }
+}
