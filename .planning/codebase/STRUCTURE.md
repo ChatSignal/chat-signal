@@ -56,7 +56,7 @@ chat-signal-radar/
 │       ├── ARCHITECTURE.md
 │       └── STRUCTURE.md
 │
-├── CLAUDE.md                   # Project overview & conventions (checked into repo)
+├── AGENTS.md                   # Project overview & conventions (checked into repo)
 ├── README.md                   # User-facing documentation
 ├── PRIVACY.md                  # Privacy policy for Chrome Web Store
 ├── LICENSE                     # MIT License

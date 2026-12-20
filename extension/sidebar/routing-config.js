@@ -2,7 +2,8 @@
 // Static configuration for cosine similarity routing.
 // One file for all classification tuning — seed phrases and per-category thresholds.
 //
-// Claude's discretion: seed phrases and starting threshold values (0.30).
+// Seed phrases and starting threshold values (0.30) — chosen with assistant
+// discretion during the v1.2 semantic pipeline work.
 // Threshold calibration note (STATE.md): 0.30 is a starting point for stream chat;
 // literature values (0.35) are from support ticket domain — stream chat is noisier.
 
