@@ -248,7 +248,7 @@ Full-repo code + security review conducted 2026-04-02. Entries below supersede/e
 - **Solution:** Implement pause/resume for downloads, save partial downloads, verify checksums
 
 ### 3. Duplicate Platform Support Testing
-- **Problem:** Code has Twitch/YouTube selectors, but Kick/Rumble roadmap items (CLAUDE.md) are not implemented
+- **Problem:** Code has Twitch/YouTube selectors, but Kick/Rumble roadmap items (AGENTS.md) are not implemented
 - **Blocks:** Can't expand to new platforms without major rework
 - **Solution:** Implement platform plugin system: abstract chat selectors and message extraction into pluggable modules
 
