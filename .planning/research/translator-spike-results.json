@@ -1,0 +1,162 @@
+{
+  "userAgent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/158.0.0.0 Safari/537.36",
+  "isSecureContext": true,
+  "hasLanguageDetector": true,
+  "hasTranslator": true,
+  "detector": {
+    "availability": "unavailable",
+    "availabilityRetry": null,
+    "createAttempt": null,
+    "error": null,
+    "results": [],
+    "postWarmup": {
+      "availability": "unavailable",
+      "createError": null,
+      "results": []
+    }
+  },
+  "translators": {
+    "fr→en": {
+      "availability": "downloadable"
+    },
+    "de→en": {
+      "availability": "downloadable"
+    },
+    "pt→en": {
+      "availability": "downloadable"
+    },
+    "es→en": {
+      "availability": "downloadable",
+      "createMs": 132,
+      "downloads": [
+        0,
+        1,
+        0,
+        1
+      ],
+      "error": null,
+      "translations": [
+        {
+          "text": "¿cómo funciona esto?",
+          "translated": "How does this work?",
+          "ms": 47.6
+        },
+        {
+          "text": "¿cómo funciona esto?",
+          "translated": "How does this work?",
+          "ms": 52.6
+        },
+        {
+          "text": "no me funciona el stream",
+          "translated": "the stream doesn't work for me",
+          "ms": 16.8
+        },
+        {
+          "text": "no me funciona el stream",
+          "translated": "the stream doesn't work for me",
+          "ms": 19.5
+        },
+        {
+          "text": "por favor agrega esa función",
+          "translated": "Please add that function",
+          "ms": 16.9
+        },
+        {
+          "text": "por favor agrega esa función",
+          "translated": "Please add that function",
+          "ms": 13.6
+        },
+        {
+          "text": "vamos que se puede",
+          "translated": "let's go, it's possible",
+          "ms": 8.8
+        },
+        {
+          "text": "vamos que se puede",
+          "translated": "let's go, it's possible",
+          "ms": 3.1
+        },
+        {
+          "text": "esto está roto",
+          "translated": "This is broken",
+          "ms": 6.3
+        },
+        {
+          "text": "esto está roto",
+          "translated": "This is broken",
+          "ms": 11.9
+        }
+      ],
+      "secondCreateNoGesture": {
+        "ok": true,
+        "ms": 0
+      },
+      "startedAt": 2309.4000000059605,
+      "createSucceeded": true
+    },
+    "ja→en": {
+      "availability": "downloadable",
+      "createMs": 79,
+      "downloads": [
+        0,
+        1,
+        0,
+        1
+      ],
+      "error": null,
+      "translations": [
+        {
+          "text": "これはどうやって動くの？",
+          "translated": "How does this work?",
+          "ms": 40.6
+        },
+        {
+          "text": "これはどうやって動くの？",
+          "translated": "How does this work?",
+          "ms": 46.8
+        },
+        {
+          "text": "動かないんだけど",
+          "translated": "It doesn't move",
+          "ms": 14.7
+        },
+        {
+          "text": "動かないんだけど",
+          "translated": "It doesn't move",
+          "ms": 15.1
+        },
+        {
+          "text": "この機能を追加してほしい",
+          "translated": "Please add this feature",
+          "ms": 15.4
+        },
+        {
+          "text": "この機能を追加してほしい",
+          "translated": "Please add this feature",
+          "ms": 16.1
+        },
+        {
+          "text": "すごい！",
+          "translated": "Amazing!",
+          "ms": 13.4
+        },
+        {
+          "text": "すごい！",
+          "translated": "Amazing!",
+          "ms": 10.4
+        }
+      ],
+      "secondCreateNoGesture": {
+        "ok": true,
+        "ms": 0
+      },
+      "startedAt": 3392,
+      "createSucceeded": true
+    }
+  },
+  "timings": {
+    "detectorCreateMs": null
+  },
+  "progress": "translator ja→en.done",
+  "done": false
+}
