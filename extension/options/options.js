@@ -16,7 +16,8 @@ const inputs = {
   moodUpgradeThreshold: document.getElementById('mood-upgrade-threshold'),
   analysisWindowSize: document.getElementById('analysis-window-size'),
   inactivityTimeout: document.getElementById('inactivity-timeout'),
-  aiSummariesEnabled: document.getElementById('ai-summaries-toggle')
+  aiSummariesEnabled: document.getElementById('ai-summaries-toggle'),
+  multilingualEnabled: document.getElementById('multilingual-toggle')
 };
 
 // Value display elements
@@ -65,6 +66,7 @@ function setInputValues(settings) {
   if (inputs.analysisWindowSize) inputs.analysisWindowSize.value = settings.analysisWindowSize;
   if (inputs.inactivityTimeout) inputs.inactivityTimeout.value = settings.inactivityTimeout;
   if (inputs.aiSummariesEnabled) inputs.aiSummariesEnabled.checked = !!settings.aiSummariesEnabled;
+  if (inputs.multilingualEnabled) inputs.multilingualEnabled.checked = !!settings.multilingualEnabled;
   updateDisplays(settings);
 }
 
@@ -111,7 +113,7 @@ function validateInputValues(values) {
 // Show/hide inline validation errors using existing .setting-warning class
 function showValidationErrors(errors) {
   Object.keys(inputs).forEach(key => {
-    if (key === 'aiSummariesEnabled') return; // Skip non-numeric toggle
+    if (key === 'aiSummariesEnabled' || key === 'multilingualEnabled') return; // Skip non-numeric toggles
     const input = inputs[key];
     const warningId = `${input.id}-warning`;
     let warningEl = document.getElementById(warningId);
@@ -194,7 +196,7 @@ function showStatus(message, type) {
 
 // Event listeners for real-time value display updates and validation
 Object.keys(inputs).forEach(key => {
-  if (key === 'aiSummariesEnabled') return; // Toggle has its own handler
+  if (key === 'aiSummariesEnabled' || key === 'multilingualEnabled') return; // Toggles have their own handlers
   inputs[key].addEventListener('input', () => {
     const values = getInputValues();
     updateDisplays(values);
@@ -203,6 +205,21 @@ Object.keys(inputs).forEach(key => {
     document.getElementById('save-btn').disabled = Object.keys(errors).length > 0;
   });
 });
+
+// Multilingual toggle — auto-save immediately on change
+if (inputs.multilingualEnabled) {
+  inputs.multilingualEnabled.addEventListener('change', async () => {
+    try {
+      const existing = await chrome.storage.sync.get('settings');
+      const updated = { ...existing.settings, multilingualEnabled: inputs.multilingualEnabled.checked };
+      await chrome.storage.sync.set({ settings: updated });
+      showStatus(inputs.multilingualEnabled.checked ? 'Multilingual chat enabled' : 'Multilingual chat disabled', 'success');
+    } catch (error) {
+      console.error('Failed to save multilingual toggle:', error);
+      showStatus('Failed to save multilingual setting', 'error');
+    }
+  });
+}
 
 // AI Summaries toggle — auto-save immediately on change
 if (inputs.aiSummariesEnabled) {

@@ -55,6 +55,7 @@ function setupOptionsDom() {
     'analysis-window-size': createElement(),
     'inactivity-timeout': createElement(),
     'ai-summaries-toggle': createElement({ checked: false }),
+    'multilingual-toggle': createElement({ checked: false }),
     'topic-min-count-value': createElement(),
     'spam-threshold-value': createElement(),
     'duplicate-window-value': createElement(),
@@ -114,7 +115,8 @@ describe('options helpers', () => {
       moodUpgradeThreshold: 25,
       analysisWindowSize: 500,
       inactivityTimeout: 120,
-      aiSummariesEnabled: true
+      aiSummariesEnabled: true,
+      multilingualEnabled: true
     };
 
     helpers.setInputValues(settings);
@@ -127,6 +129,7 @@ describe('options helpers', () => {
     assert.equal(elements['analysis-window-size'].value, '500');
     assert.equal(elements['inactivity-timeout'].value, '120');
     assert.equal(elements['ai-summaries-toggle'].checked, true);
+    assert.equal(elements['multilingual-toggle'].checked, true);
 
     // getInputValues returns only numeric settings (aiSummariesEnabled is handled separately)
     const readValues = helpers.getInputValues();
