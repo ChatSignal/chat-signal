@@ -64,7 +64,10 @@ let encoderState = 'idle'; // 'idle' | 'loading' | 'ready' | 'error'
 let backendUsed = null;    // 'webgpu' | 'wasm' | null
 let initPromise = null;    // Prevent double-init (single in-flight promise)
 
-// Embedding hash cache — keyed by simpleHash(message.text)
+// Embedding cache — keyed by the raw message text (exact, collision-free).
+// Previously keyed by a 32-bit djb2 hash, which could silently hand one
+// message another message's vector on a hash collision; text keys make that
+// impossible and cost only the key string itself (values are 384-float arrays).
 const embeddingCache = new Map();
 const MAX_CACHE_SIZE = 2000; // ~3MB max at 384 floats * 4 bytes per entry
 
@@ -78,20 +81,6 @@ const TIME_FLUSH_MS = 8000; // 8s timeout for slow chats
 // ---------------------------------------------------------------------------
 // Internal utilities
 // ---------------------------------------------------------------------------
-
-/**
- * djb2-style hash — fast, no external library needed for short chat messages.
- * @param {string} str
- * @returns {string} hash as base-36 string
- */
-function simpleHash(str) {
-  let hash = 5381;
-  for (let i = 0; i < str.length; i++) {
-    hash = ((hash << 5) + hash) + str.charCodeAt(i);
-    hash = hash & hash; // Convert to 32-bit int
-  }
-  return hash.toString(36);
-}
 
 /**
  * Evict oldest entries when cache exceeds MAX_CACHE_SIZE.
@@ -297,8 +286,8 @@ async function encodeMessages(messages) {
     return null;
   }
 
-  // Filter to messages not yet in cache
-  const newMessages = messages.filter(m => !embeddingCache.has(simpleHash(m.text)));
+  // Filter to messages not yet in cache (exact text key — no collision risk)
+  const newMessages = messages.filter(m => !embeddingCache.has(m.text));
   const cachedCount = messages.length - newMessages.length;
 
   if (newMessages.length > 0) {
@@ -311,7 +300,7 @@ async function encodeMessages(messages) {
     const embeddings = output.tolist(); // number[][], shape [n, 384]
 
     newMessages.forEach((msg, i) => {
-      embeddingCache.set(simpleHash(msg.text), embeddings[i]);
+      embeddingCache.set(msg.text, embeddings[i]);
     });
 
     trimCache();
@@ -320,7 +309,7 @@ async function encodeMessages(messages) {
   console.log(`[Encoder] Encoded ${newMessages.length} new, ${cachedCount} cached (cache size: ${embeddingCache.size})`);
 
   // Return embeddings in input order (all from cache now)
-  return messages.map(m => embeddingCache.get(simpleHash(m.text)));
+  return messages.map(m => embeddingCache.get(m.text));
 }
 
 /**

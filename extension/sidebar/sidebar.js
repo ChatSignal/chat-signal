@@ -163,7 +163,7 @@ function updateSystemStatus() {
     const reason = getFallbackReason();
     let tooltip;
     if (reason === 'no-gpu') {
-      tooltip = 'AI: update Chrome to enable built-in AI \u2014 using rule-based analysis';
+      tooltip = 'AI: on-device AI unavailable \u2014 check chrome://settings/ai \u2014 using rule-based analysis';
     } else if (reason === 'garbage') {
       tooltip = 'AI: model not responding \u2014 using rule-based analysis';
     } else {
@@ -577,7 +577,7 @@ function startLLMInitialization() {
     if (isInFallback()) {
       const reason = getFallbackReason();
       if (reason === 'no-gpu') {
-        statusText.textContent = 'Update Chrome to enable built-in AI \u2014 using rule-based analysis';
+        statusText.textContent = 'On-device AI unavailable \u2014 check chrome://settings/ai \u2014 using rule-based analysis';
       } else {
         statusText.textContent = 'AI unavailable \u2014 using rule-based analysis';
       }
@@ -957,7 +957,7 @@ function updateFallbackNotice() {
   const msgEl = document.getElementById('fallback-message');
   if (msgEl) {
     if (reason === 'no-gpu') {
-      msgEl.textContent = 'Update Chrome to enable built-in AI \u2014 using rule-based analysis';
+      msgEl.textContent = 'On-device AI is unavailable \u2014 it may be turned off in Chrome (chrome://settings/ai) or unsupported on this device. Using rule-based analysis.';
     } else if (reason === 'garbage') {
       msgEl.textContent = 'AI not responding \u2014 using rule-based analysis';
     } else {
