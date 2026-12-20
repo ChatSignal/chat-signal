@@ -49,22 +49,5 @@
   },
   "content_security_policy": {
     "extension_pages": "script-src 'self' 'wasm-unsafe-eval'; object-src 'self'; connect-src 'self';"
-  },
-  "web_accessible_resources": [
-    {
-      "resources": [
-        "libs/transformers/transformers.js",
-        "libs/transformers/*.wasm",
-        "libs/transformers/*.mjs"
-      ],
-      "matches": ["https://www.youtube.com/*", "https://www.twitch.tv/*"]
-    },
-    {
-      "resources": [
-        "wasm/wasm_engine_bg.wasm",
-        "wasm/wasm_engine.js"
-      ],
-      "matches": ["https://www.youtube.com/*", "https://www.twitch.tv/*"]
-    }
-  ]
+  }
 }
