@@ -1,0 +1,109 @@
+# Continuous integration for Chat Signal.
+#
+# Three independent jobs:
+#   js-tests          — Node test suite (node --test)
+#   rust-tests        — WASM engine unit tests (cargo test)
+#   extension-smoke   — full pipeline verification: wasm-pack build, vendored
+#                       Transformers.js + pinned MiniLM model, then the real
+#                       unpacked extension loaded in Playwright Chromium
+#                       (WASM engine + encoder must initialize from the
+#                       extension origin; the regression guard for
+#                       manifest/resource changes).
+#
+# Supply-chain posture: every third-party action is pinned to a full commit
+# SHA (with its version tag in a comment) — matching the repo's model
+# supply-chain policy. The workflow itself requests only `contents: read`.
+#
+# Note: the extension-smoke browser step is guarded on the presence of
+# scripts/smoke-extension.mjs, which lands with the security-hardening PR;
+# the wasm build + vendoring steps always run so the build pipeline is
+# verified on every PR either way.
+
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+# Nothing here needs write access to the repository.
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  js-tests:
+    name: JS tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Run JS test suite
+        run: npm run test:js
+
+  rust-tests:
+    name: Rust tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Ensure stable Rust toolchain
+        run: rustup update stable --no-self-update
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: wasm-engine
+      - name: Run Rust unit tests
+        run: cargo test
+        working-directory: wasm-engine
+
+  extension-smoke:
+    name: Extension build + smoke
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Set up Node
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          cache: npm
+      - name: Install dependencies
+        run: npm ci
+      - name: Install wasm-pack
+        uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
+        with:
+          version: latest
+      - name: Build WASM engine
+        run: ./scripts/build.sh
+      - name: Vendor Transformers.js runtime (from npm packages)
+        run: ./scripts/vendor-transformers.sh
+      - name: Vendor MiniLM model (pinned revision)
+        run: ./scripts/vendor-minilm.sh
+      - name: Cache Playwright Chromium
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/ms-playwright
+          key: playwright-chromium-${{ runner.os }}-${{ hashFiles('package-lock.json') }}
+      - name: Install Playwright Chromium (with system deps)
+        run: npx playwright install --with-deps chromium
+      - name: Run extension smoke test
+        run: |
+          if [ -f scripts/smoke-extension.mjs ]; then
+            node scripts/smoke-extension.mjs
+          else
+            echo "scripts/smoke-extension.mjs not in this tree yet — skipping browser smoke (build + vendoring verified above)."
+          fi
