@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict';
 import { describe, it } from 'node:test';
 
-const { validateMessages, validateAnalysisResult, validateSettings } = await import(
+const { validateMessages, validateAnalysisResult, validateSettings, createMessageDeduper } = await import(
   '../extension/sidebar/utils/ValidationHelpers.js'
 );
 
@@ -116,5 +116,72 @@ describe('validateSettings', () => {
 
   it('rejects non-object input', () => {
     assert.throws(() => validateSettings(null), /must be an object/);
+  });
+});
+
+describe('createMessageDeduper (duplicate-delivery guard)', () => {
+  it('drops messages whose id was already seen', () => {
+    const deduper = createMessageDeduper();
+    const batch1 = [
+      { id: 'yt-1', text: 'a', timestamp: 1 },
+      { id: 'yt-2', text: 'b', timestamp: 2 }
+    ];
+    assert.equal(deduper.filter(batch1).length, 2);
+
+    const batch2 = [
+      { id: 'yt-2', text: 'b', timestamp: 3 }, // duplicate delivery
+      { id: 'yt-3', text: 'c', timestamp: 4 }
+    ];
+    const kept = deduper.filter(batch2);
+    assert.equal(kept.length, 1);
+    assert.equal(kept[0].id, 'yt-3');
+  });
+
+  it('always passes messages without a usable id', () => {
+    const deduper = createMessageDeduper();
+    const batch = [
+      { text: 'no id', timestamp: 1 },
+      { id: '', text: 'empty id', timestamp: 2 },
+      { id: 42, text: 'non-string id', timestamp: 3 },
+      null
+    ];
+    assert.equal(deduper.filter(batch).length, 4);
+    assert.equal(deduper.filter(batch).length, 4); // still passes on repeat
+  });
+
+  it('returns empty array for non-array input', () => {
+    const deduper = createMessageDeduper();
+    assert.deepEqual(deduper.filter(null), []);
+    assert.deepEqual(deduper.filter('nope'), []);
+  });
+
+  it('reset clears tracked ids', () => {
+    const deduper = createMessageDeduper();
+    deduper.filter([{ id: 'x', text: 'a', timestamp: 1 }]);
+    assert.equal(deduper.size, 1);
+    deduper.reset();
+    assert.equal(deduper.size, 0);
+    assert.equal(deduper.filter([{ id: 'x', text: 'a', timestamp: 2 }]).length, 1);
+  });
+
+  it('evicts oldest ids FIFO when the cap is exceeded', () => {
+    const deduper = createMessageDeduper(3);
+    deduper.filter([
+      { id: 'a', text: '1', timestamp: 1 },
+      { id: 'b', text: '2', timestamp: 2 },
+      { id: 'c', text: '3', timestamp: 3 }
+    ]);
+    assert.equal(deduper.size, 3);
+    // Adding 'd' evicts 'a' (oldest); the set stays capped, not growing.
+    assert.equal(deduper.filter([{ id: 'd', text: '4', timestamp: 4 }]).length, 1);
+    assert.equal(deduper.size, 3);
+    // 'a' was evicted, so it passes again (and its re-acceptance evicts 'b').
+    assert.equal(deduper.filter([{ id: 'a', text: '1', timestamp: 5 }]).length, 1);
+    assert.equal(deduper.size, 3);
+  });
+
+  it('rejects a non-positive cap', () => {
+    assert.throws(() => createMessageDeduper(0), /maxTrackedIds/);
+    assert.throws(() => createMessageDeduper(-1), /maxTrackedIds/);
   });
 });

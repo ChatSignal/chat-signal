@@ -108,6 +108,22 @@ function startBatchTimer() {
   }, BATCH_INTERVAL);
 }
 
+/**
+ * Whether THIS frame should own observation of the given chat container.
+ *
+ * On YouTube the live-chat iframe (youtube.com/live_chat) is same-origin, so
+ * the top frame's content script can reach the chat DOM via
+ * iframe.contentDocument — but the content script also runs INSIDE that iframe
+ * (all_frames: true). Without this guard both instances attach observers to
+ * the same nodes and every message is captured and relayed twice. Rule: a
+ * frame only observes containers that live in its own document; the iframe's
+ * own content-script instance is the natural owner.
+ */
+function shouldOwnContainer(container) {
+  if (!container || typeof container !== 'object') return false;
+  return container.ownerDocument === document;
+}
+
 function startContainerWatcher() {
   const MAX_RETRIES = 30; // 30 seconds
   let retryCount = 0;
@@ -115,6 +131,14 @@ function startContainerWatcher() {
   const checkForChat = setInterval(() => {
     retryCount++;
     const nextContainer = findChatContainer();
+
+    if (nextContainer && !shouldOwnContainer(nextContainer)) {
+      // The container belongs to another frame's document (e.g. the YouTube
+      // live-chat iframe seen from the top frame). Stop watching silently —
+      // that frame's own content-script instance observes it.
+      clearInterval(checkForChat);
+      return;
+    }
 
     if (nextContainer && nextContainer !== currentContainer) {
       clearInterval(checkForChat);
@@ -248,7 +272,8 @@ const ChatSignalRadarContent = {
   collectMessageElements,
   getMessageId,
   getSelector,
-  findChatContainer
+  findChatContainer,
+  shouldOwnContainer
 };
 
 if (typeof globalThis !== 'undefined') {
