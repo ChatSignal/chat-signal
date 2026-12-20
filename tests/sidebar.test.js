@@ -393,7 +393,8 @@ describe('applyValidatedSettings (15.2 — onChanged validation)', () => {
   }
   const DEFAULTS = {
     topicMinCount: 5, spamThreshold: 3, duplicateWindow: 30, sentimentSensitivity: 3,
-    moodUpgradeThreshold: 30, aiSummariesEnabled: false, analysisWindowSize: 500, inactivityTimeout: 120
+    moodUpgradeThreshold: 30, aiSummariesEnabled: false, analysisWindowSize: 500, inactivityTimeout: 120,
+    multilingualEnabled: false
   };
 
   it('applies a valid change merged over defaults', async () => {

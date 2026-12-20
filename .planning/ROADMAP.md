@@ -9,6 +9,9 @@
 - ✅ **v2.3 Session Export** — shipped: nits fixed, export tests added, committed
 - ✅ **v2.4 Security Review Hardening** — Phases 13-16 all complete (13, 14, 16 incl. Nano migration 16.1–16.3 + MiniLM bundling; 15 shipped 2026-09-07)
 
+- ✅ **v2.2.0** — released 2026-12-20 (tag + GitHub release; CWS submission pending review)
+- 🚧 **v2.5 Multilingual Chat Support** — Phase 17 (translation adapter) in progress; spike evidence in `.planning/research/translator-spike-findings.md`
+
 ## Phases
 
 <details>
@@ -59,6 +62,32 @@
 | 12. Integration and Hardening | v1.2 | 2/2 | Complete | 2026-02-21 |
 
 ## Post-v1.2 Work (tracked per AGENTS.md roadmap)
+
+### v2.5 Multilingual Chat Support — IN PROGRESS (started 2026-12-20)
+
+Goal: non-English chat messages are translated on-device (Chrome built-in
+Translator API) before analysis, so clustering/sentiment work for global
+audiences. Original text preserved for topics/emotes/display. Spike evidence:
+`.planning/research/translator-spike-findings.md` (translation 3–53ms/msg,
+quality lands on existing seed phrases, gesture-required downloads,
+LanguageDetector unreliable → fallback design).
+
+- [x] Phase 17: Translation adapter groundwork — `translation-adapter.js`
+      (detector-first language detection with silent degradation,
+      per-pair translator cache, gesture-documented `createTranslator()`,
+      per-item translate fallback), `multilingualEnabled` setting
+      (optional-boolean validation for pre-existing stored settings),
+      +22 tests
+- [ ] Phase 18: Consent UX + settings UI — multilingual toggle in options,
+      in-sidebar "download language support" consent (user click →
+      `createTranslator()`, download progress, per-session instance cache)
+- [ ] Phase 19: Pipeline integration — translate non-English batches before
+      WASM/MiniLM analysis; original text for topics/display; degradation
+      paths (detector unavailable, download stalled) silently fall back to
+      current behavior
+- [ ] Phase 20: Fixtures/tests + docs — multilingual fixtures through the
+      full pipeline, CWS disclosure updates, Gemma 4 readiness note
+      (widen `expectedInputs` when Chrome ~162 ships multilingual Nano)
 
 ### v2.3 Session Export — IMPLEMENTED 2026-04-02 (uncommitted)
 

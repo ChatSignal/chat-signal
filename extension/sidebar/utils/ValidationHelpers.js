@@ -200,6 +200,13 @@ export function validateSettings(settings) {
   if (typeof settings.aiSummariesEnabled !== 'boolean') {
     throw new Error('aiSummariesEnabled must be a boolean');
   }
+
+  // multilingualEnabled is optional (added in v2.3 groundwork) so settings
+  // stored before it existed still validate — but if present it must be a
+  // boolean (same pattern as analysisWindowSize).
+  if (settings.multilingualEnabled !== undefined && typeof settings.multilingualEnabled !== 'boolean') {
+    throw new Error('multilingualEnabled must be a boolean');
+  }
   
   return true;
 }
