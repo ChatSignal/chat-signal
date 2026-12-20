@@ -100,6 +100,50 @@ export function validateAnalysisResult(result) {
   return true;
 }
 
+/**
+ * Create a session-scoped deduper that drops messages already processed this
+ * session, keyed by their stable, DOM-anchored id (see content-script.js
+ * getMessageId). Messages without a usable string id always pass.
+ *
+ * This is a belt-and-braces guard against duplicate delivery (e.g. the same
+ * chat node observed from two frames); the primary defense is the
+ * content-script frame guard. The id set is FIFO-capped so a very long session
+ * cannot grow it without bound — after eviction a re-delivered id may pass
+ * again, which is acceptable for a secondary layer.
+ */
+export function createMessageDeduper(maxTrackedIds = 10000) {
+  if (!Number.isInteger(maxTrackedIds) || maxTrackedIds < 1) {
+    throw new Error('maxTrackedIds must be a positive integer');
+  }
+
+  const seenIds = new Set();
+  const idOrder = [];
+
+  return {
+    filter(messages) {
+      if (!Array.isArray(messages)) return [];
+      return messages.filter((msg) => {
+        const id = msg && typeof msg === 'object' ? msg.id : null;
+        if (typeof id !== 'string' || id.length === 0) return true;
+        if (seenIds.has(id)) return false;
+        seenIds.add(id);
+        idOrder.push(id);
+        if (idOrder.length > maxTrackedIds) {
+          seenIds.delete(idOrder.shift());
+        }
+        return true;
+      });
+    },
+    reset() {
+      seenIds.clear();
+      idOrder.length = 0;
+    },
+    get size() {
+      return seenIds.size;
+    }
+  };
+}
+
 // Settings validation
 export function validateSettings(settings) {
   if (!settings || typeof settings !== 'object') {

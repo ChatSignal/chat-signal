@@ -5,6 +5,13 @@ const originalWindow = globalThis.window;
 const originalDocument = globalThis.document;
 const originalTestFlag = globalThis.__CHAT_SIGNAL_RADAR_TEST__;
 
+// Monotonic suffix for cache-busting module imports. Date.now() alone can
+// collide when two loads land in the same millisecond, making the second
+// import return the FIRST module instance (wrong hostname/selector bindings)
+// — an intermittent failure that surfaced as findChatContainer returning
+// null. The counter guarantees a unique module URL per load.
+let loadSequence = 0;
+
 async function loadContentScript(hostname, querySelector = () => null) {
   globalThis.__CHAT_SIGNAL_RADAR_TEST__ = true;
   globalThis.window = {
@@ -19,7 +26,7 @@ async function loadContentScript(hostname, querySelector = () => null) {
     querySelector
   };
 
-  await import(`../extension/content-script.js?host=${hostname}-${Date.now()}`);
+  await import(`../extension/content-script.js?host=${hostname}-${Date.now()}-${loadSequence++}`);
   return globalThis.ChatSignalRadarContent;
 }
 
@@ -139,6 +146,31 @@ describe('content-script helpers', () => {
     });
 
     assert.equal(helpers.findChatContainer(), container);
+    restoreGlobals();
+  });
+
+  it('owns a container that lives in this frame\'s document', async () => {
+    const helpers = await loadContentScript('www.youtube.com');
+    const container = { ownerDocument: globalThis.document };
+    assert.equal(helpers.shouldOwnContainer(container), true);
+    restoreGlobals();
+  });
+
+  it('does not own a container from another frame\'s document (YouTube live-chat iframe)', async () => {
+    const helpers = await loadContentScript('www.youtube.com');
+    // The top frame reaches the same-origin live-chat iframe's #items via
+    // iframe.contentDocument — its ownerDocument is the iframe's document,
+    // not this frame's document, so the top frame must not observe it.
+    const iframeDocument = { readyState: 'complete' };
+    const container = { ownerDocument: iframeDocument };
+    assert.equal(helpers.shouldOwnContainer(container), false);
+    restoreGlobals();
+  });
+
+  it('rejects nullish containers', async () => {
+    const helpers = await loadContentScript('www.twitch.tv');
+    assert.equal(helpers.shouldOwnContainer(null), false);
+    assert.equal(helpers.shouldOwnContainer(undefined), false);
     restoreGlobals();
   });
 });

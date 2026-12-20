@@ -8,7 +8,7 @@ import { initEncoderWithRetry, scheduleEncode, getEncoderState, getBackendInfo, 
 import { buildPrototypes, classifyBatch, isSemanticReady, setSemanticMode, setKeywordMode, getMode } from './cosine-router.js';
 import { ROUTING_CONFIG } from './routing-config.js';
 import { DEFAULT_SETTINGS } from '../settings-defaults.js';
-import { validateMessages as _validateMessages, validateAnalysisResult as _validateAnalysisResult, validateSettings as _validateSettings } from './utils/ValidationHelpers.js';
+import { validateMessages as _validateMessages, validateAnalysisResult as _validateAnalysisResult, validateSettings as _validateSettings, createMessageDeduper } from './utils/ValidationHelpers.js';
 
 const DEBUG = false;
 const isTestEnv = typeof globalThis !== 'undefined' && globalThis.__CHAT_SIGNAL_RADAR_TEST__ === true;
@@ -1011,6 +1011,13 @@ const validateMessages = _validateMessages;
 // Accumulate messages across batches for better clustering
 let allMessages = [];
 
+// Session-scoped duplicate-delivery guard keyed by stable message id. Primary
+// defense against double capture is the content-script frame guard (YouTube's
+// same-origin live-chat iframe is reachable from both the top frame and the
+// iframe itself); this drops any residual duplicate before it touches counts,
+// session stats, or the analysis window.
+const messageDeduper = createMessageDeduper();
+
 // Trust boundary: accept a relayed chat batch only if it belongs to this side
 // panel's window. Fail-open when either window id is unknown (own id not yet
 // resolved, or a batch that predates the background stamping it) so behavior is
@@ -1028,6 +1035,10 @@ if (!isTestEnv) {
       // Drop chat relayed from streams in other windows.
       if (!isMessageForThisWindow(message, myWindowId)) return false;
 
+      // Drop messages already processed this session (duplicate delivery).
+      const freshMessages = messageDeduper.filter(message.messages);
+      if (freshMessages.length === 0) return false;
+
       // Track platform and stream info
       if (message.platform) currentPlatform = message.platform;
       if (message.streamTitle) currentStreamTitle = message.streamTitle;
@@ -1041,13 +1052,13 @@ if (!isTestEnv) {
       streamEndedPrompt.classList.add('hidden');
 
       // Track total messages seen this session
-      totalMessageCount += message.messages.length;
+      totalMessageCount += freshMessages.length;
 
       // Accumulate sentiment from new messages (before adding to rolling window)
-      if (wasmModule && message.messages.length > 0) {
+      if (wasmModule && freshMessages.length > 0) {
         try {
           const batchResult = wasmModule.analyze_chat_with_settings(
-            message.messages,
+            freshMessages,
             settings.topicMinCount,
             settings.spamThreshold,
             settings.duplicateWindow * 1000
@@ -1064,7 +1075,7 @@ if (!isTestEnv) {
       }
 
       // Add new messages to accumulator
-      allMessages.push(...message.messages);
+      allMessages.push(...freshMessages);
 
       // Cap buffer at 2x window size to prevent unbounded growth
       // (keeping 2x allows smooth window expansion without data loss)
@@ -1405,6 +1416,7 @@ function startNewSession() {
   allMessages = [];
   sessionQuestions = [];
   totalMessageCount = 0;
+  messageDeduper.reset();
   sessionSentiment = { positive_count: 0, negative_count: 0, confused_count: 0, neutral_count: 0 };
   currentPlatform = null;
   currentStreamTitle = null;
