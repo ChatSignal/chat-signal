@@ -10,7 +10,7 @@
 - ✅ **v2.4 Security Review Hardening** — Phases 13-16 all complete (13, 14, 16 incl. Nano migration 16.1–16.3 + MiniLM bundling; 15 shipped 2026-09-07)
 
 - ✅ **v2.2.0** — released 2026-12-20 (tag + GitHub release; CWS submission pending review)
-- 🚧 **v2.5 Multilingual Chat Support** — Phase 17 (translation adapter) in progress; spike evidence in `.planning/research/translator-spike-findings.md`
+- ✅ **v2.5 Multilingual Chat Support** — Phases 17-20 complete (spike evidence: `.planning/research/translator-spike-findings.md`); pending: manual verification on a real non-English stream + CWS listing refresh in the next submission
 
 ## Phases
 
@@ -87,9 +87,13 @@ LanguageDetector unreliable → fallback design).
       routing, ORIGINAL text for topics (`extract_topics`), cluster
       samples, session questions, and mood display; degradation =
       untranslated originals throughout
-- [ ] Phase 20: Fixtures/tests + docs — multilingual fixtures through the
-      full pipeline, CWS disclosure updates, Gemma 4 readiness note
-      (widen `expectedInputs` when Chrome ~162 ships multilingual Nano)
+- [x] Phase 20: Fixtures/tests + docs — multilingual-batches.json fixture
+      replay through the composed pipeline (enrich → analysis view →
+      restore, incl. downloadable-pair degradation + hint fallback),
+      privacy-policy + store-listing disclosure updates, Gemma 4
+      readiness marker in llm-adapter.js (widen `expectedInputs` when
+      Chrome ~162 ships multilingual Nano), language-hint setting
+      (`chatLanguageHint`) as the detector-unavailable fallback
 
 ### v2.3 Session Export — IMPLEMENTED 2026-04-02 (uncommitted)
 

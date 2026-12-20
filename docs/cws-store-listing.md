@@ -23,6 +23,7 @@ Chat Signal analyzes YouTube and Twitch live chat in real-time and shows you:
 - **Questions people are asking** — surfaced instantly so nothing gets buried
 - **Chat mood** — is the room excited, positive, confused, or frustrated?
 - **Trending topics** — the words and emotes that keep coming up
+- **Multilingual chats (optional)** — non-English messages are translated on-device before analysis, so clustering and mood work for global audiences (each language's model downloads only after you approve it)
 - **Session history** — review what chat talked about after the stream ends
 
 **For creators and moderators:** Spot audience questions in real time, catch sentiment shifts early, and get an AI-generated summary of what happened during the stream.

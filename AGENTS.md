@@ -83,7 +83,7 @@ There are 18 unit tests in `wasm-engine/src/lib.rs` covering:
 npm run test:js
 ```
 
-There are 110 JS tests covering (highlights):
+There are 159 JS tests covering (highlights):
 - Content-script extraction + container-ownership frame guard
 - LLM adapter: fallback sentiment, prompt-injection hardening, structured-JSON parsing (responseConstraint path), OOV coercion, mood↔signal reconciliation
 - Options page settings
@@ -104,6 +104,7 @@ There are 110 JS tests covering (highlights):
 - `extension/settings-defaults.js`: Shared DEFAULT_SETTINGS (imported by sidebar.js, options.js, StateManager.js)
 - `extension/sidebar/encoder-adapter.js`: MiniLM encoder pipeline (lazy-init, WebGPU/WASM backends, batched queue; loads the bundled model from `libs/models/`, no runtime download)
 - `extension/sidebar/cosine-router.js`: Prototype vector computation, per-message cosine classification, mode state
+- `extension/sidebar/translation-adapter.js`: Chrome built-in Language Detector + Translator adapter for multilingual chat (per-pair translator cache, gesture-documented create, silent degradation)
 - `extension/sidebar/routing-config.js`: Seed phrases per category, per-category thresholds, tuning constants
 - `extension/sidebar/modules/`: Modular components
   - `gpu-scheduler.js`: WebGPU promise-chain mutex with priority scheduling

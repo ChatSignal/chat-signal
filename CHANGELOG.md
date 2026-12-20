@@ -3,6 +3,20 @@
 All notable changes to Chat Signal are documented here. This project
 follows semantic versioning.
 
+## [Unreleased]
+
+### Added
+- **Multilingual chat support (opt-in)**: non-English messages are translated
+  on-device via Chrome's built-in Translator before analysis, so clustering,
+  sentiment, and AI summaries work for global chats. Original text is kept for
+  trending topics, cluster samples, and exports. Each language's model
+  downloads only after you approve it in the sidebar (per-session consent,
+  Chrome-managed download); a chat-language-hint setting covers devices where
+  Chrome's language detector is unavailable. Everything degrades silently to
+  untranslated analysis.
+- Language-hint setting (`chatLanguageHint`) with a shared language-name map
+  used by both the options page and the sidebar consent notice.
+
 ## [2.2.0] — 2026-12-20
 
 Quality, security, and infrastructure release. No user-facing feature

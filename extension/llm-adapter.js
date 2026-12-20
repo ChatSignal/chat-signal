@@ -110,6 +110,12 @@ function createFallbackEngine() {
 async function createNanoEngine(progressCallback = null) {
   const createSession = async (initialPrompts) => {
     const options = {
+      // Gemma 4 readiness: Chrome ~162 gradually replaces Gemini Nano v3 with
+      // Gemma 4, adding built-in support for en + ar, zh-CN/zh-TW, fr, de, hi,
+      // id, it, ja, ms, pt, es, th. When the migration lands in stable, widen
+      // these language lists so non-English mood/summary analysis works
+      // without the translation pipeline (see
+      // .planning/research/translator-spike-findings.md).
       expectedInputs: [{ type: 'text', languages: ['en'] }],
       expectedOutputs: [{ type: 'text', languages: ['en'] }],
       monitor(m) {
