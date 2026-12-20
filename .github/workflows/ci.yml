@@ -84,9 +84,14 @@ jobs:
       - name: Install dependencies
         run: npm ci
       - name: Install wasm-pack
+        # Pinned to the maintainer's local version for reproducible builds.
+        # Do NOT use 'latest' here: the action's latest-resolution currently
+        # serves wasm-pack v0.9.1 (2020), whose bundled wasm-opt cannot parse
+        # modern rustc multi-table output ("Only 1 table definition allowed
+        # in MVP").
         uses: jetli/wasm-pack-action@0d096b08b4e5a7de8c28de67e11e945404e9eefa # v0.4.0
         with:
-          version: latest
+          version: 0.15.1
       - name: Build WASM engine
         run: ./scripts/build.sh
       - name: Vendor Transformers.js runtime (from npm packages)
