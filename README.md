@@ -1,5 +1,13 @@
 # 📡 Chat Signal
 
+[![CI](https://github.com/ChatSignal/chat-signal/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/ChatSignal/chat-signal/actions/workflows/ci.yml)
+[![Release](https://img.shields.io/github/v/release/ChatSignal/chat-signal)](https://github.com/ChatSignal/chat-signal/releases)
+[![License](https://img.shields.io/github/license/ChatSignal/chat-signal)](LICENSE)
+[![Privacy: 100% local](https://img.shields.io/badge/privacy-100%25_local-2ea44f)](https://chatsignal.dev/privacy-policy)
+[![Rust](https://img.shields.io/badge/Rust-000000?logo=rust&logoColor=white)](wasm-engine)
+[![WebAssembly](https://img.shields.io/badge/WebAssembly-654FF0?logo=webassembly&logoColor=white)](extension/wasm)
+[![Chrome Web Store](https://img.shields.io/badge/Chrome_Web_Store-4285F4?logo=googlechrome&logoColor=white)](https://chromewebstore.google.com/detail/flafbkkicodgeepkmkkgkcecoekgbjmd)
+
 A Chrome extension that uses Rust + WebAssembly to analyze YouTube and Twitch live chat in real-time. See what the conversation is really about — questions, sentiment, trending topics — without losing it in the scroll.
 
 ## ✨ Features
@@ -183,7 +191,9 @@ For extension logic tests:
 npm run test:js
 ```
 
-42 tests across 10 suites covering content-script extraction, sidebar rendering, options persistence, LLM fallback, storage manager, validation helpers, and DOM helpers.
+110 tests covering content-script extraction and the container-ownership frame guard, sidebar rendering, options persistence, the LLM adapter (fallback sentiment, prompt-injection hardening, structured-JSON parsing, mood↔signal reconciliation), storage manager, validation helpers and the message deduper, DOM helpers, and Nano fixture replay.
+
+Every pull request and push to `main` runs these suites plus the full extension build pipeline (wasm-pack build → vendoring → real extension loaded in Playwright Chromium) in CI.
 
 ## 🎯 How It Works
 

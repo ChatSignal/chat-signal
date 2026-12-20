@@ -59,7 +59,7 @@ chat-signal-radar/
 ├── AGENTS.md                   # Project overview & conventions (checked into repo)
 ├── README.md                   # User-facing documentation
 ├── PRIVACY.md                  # Privacy policy for Chrome Web Store
-├── LICENSE                     # MIT License
+├── LICENSE                     # MPL 2.0
 ├── package.json                # Root package.json (minimal: defines scripts)
 └── .gitignore                  # Ignores: node_modules, target/, .env, extension/wasm/, etc.
 ```
