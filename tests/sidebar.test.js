@@ -448,3 +448,81 @@ describe('isMessageForThisWindow (15.1 — per-window routing)', () => {
     restoreGlobals();
   });
 });
+
+describe('translationDecision (v2.5 consent flow)', () => {
+  async function load() {
+    globalThis.__CHAT_SIGNAL_RADAR_TEST__ = true;
+    setupSidebarDom();
+    await import(`../extension/sidebar/sidebar.js?test=${Date.now()}-${Math.random()}`);
+    return globalThis.ChatSignalRadarSidebar;
+  }
+
+  it('returns none when the feature is off', async () => {
+    const h = await load();
+    assert.equal(h.translationDecision('es', { enabled: false, dismissedLangs: new Set(), downloading: false, promptVisibleFor: null, pairAvailability: 'downloadable' }), 'none');
+  });
+
+  it('returns none for English or unknown language', async () => {
+    const h = await load();
+    const base = { enabled: true, dismissedLangs: new Set(), downloading: false, promptVisibleFor: null };
+    assert.equal(h.translationDecision('en', { ...base, pairAvailability: 'downloadable' }), 'none');
+    assert.equal(h.translationDecision(null, { ...base, pairAvailability: 'downloadable' }), 'none');
+  });
+
+  it('prompts for a downloadable pair', async () => {
+    const h = await load();
+    assert.equal(h.translationDecision('es', { enabled: true, dismissedLangs: new Set(), downloading: false, promptVisibleFor: null, pairAvailability: 'downloadable' }), 'prompt');
+  });
+
+  it('silent-creates for an already-downloaded pair', async () => {
+    const h = await load();
+    assert.equal(h.translationDecision('es', { enabled: true, dismissedLangs: new Set(), downloading: false, promptVisibleFor: null, pairAvailability: 'available' }), 'silent-create');
+  });
+
+  it('returns none for unavailable/downloading/unknown pairs', async () => {
+    const h = await load();
+    const base = { enabled: true, dismissedLangs: new Set(), downloading: false, promptVisibleFor: null };
+    assert.equal(h.translationDecision('es', { ...base, pairAvailability: 'unavailable' }), 'none');
+    assert.equal(h.translationDecision('es', { ...base, pairAvailability: 'downloading' }), 'none');
+    assert.equal(h.translationDecision('es', { ...base, pairAvailability: null }), 'none');
+  });
+
+  it('never re-prompts a dismissed language this session', async () => {
+    const h = await load();
+    assert.equal(h.translationDecision('es', { enabled: true, dismissedLangs: new Set(['es']), downloading: false, promptVisibleFor: null, pairAvailability: 'downloadable' }), 'none');
+  });
+
+  it('returns none while a download is in progress or a prompt is visible', async () => {
+    const h = await load();
+    const base = { enabled: true, dismissedLangs: new Set(), pairAvailability: 'downloadable' };
+    assert.equal(h.translationDecision('fr', { ...base, downloading: true, promptVisibleFor: null }), 'none');
+    assert.equal(h.translationDecision('fr', { ...base, downloading: false, promptVisibleFor: 'es' }), 'none');
+  });
+});
+
+describe('languageDisplayName (v2.5)', () => {
+  async function load() {
+    globalThis.__CHAT_SIGNAL_RADAR_TEST__ = true;
+    setupSidebarDom();
+    await import(`../extension/sidebar/sidebar.js?test=${Date.now()}-${Math.random()}`);
+    return globalThis.ChatSignalRadarSidebar;
+  }
+
+  it('maps common chat languages', async () => {
+    const h = await load();
+    assert.equal(h.languageDisplayName('es'), 'Spanish');
+    assert.equal(h.languageDisplayName('ja'), 'Japanese');
+    assert.equal(h.languageDisplayName('zh-CN'), 'Chinese (Simplified)');
+  });
+
+  it('falls back to the base subtag, then the raw tag', async () => {
+    const h = await load();
+    assert.equal(h.languageDisplayName('pt-BR'), 'Portuguese');
+    assert.equal(h.languageDisplayName('xx-YY'), 'xx-YY');
+  });
+
+  it('handles nullish input', async () => {
+    const h = await load();
+    assert.equal(h.languageDisplayName(null), 'the chat language');
+  });
+});

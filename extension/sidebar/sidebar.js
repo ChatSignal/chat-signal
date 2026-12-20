@@ -9,6 +9,7 @@ import { buildPrototypes, classifyBatch, isSemanticReady, setSemanticMode, setKe
 import { ROUTING_CONFIG } from './routing-config.js';
 import { DEFAULT_SETTINGS } from '../settings-defaults.js';
 import { validateMessages as _validateMessages, validateAnalysisResult as _validateAnalysisResult, validateSettings as _validateSettings, createMessageDeduper } from './utils/ValidationHelpers.js';
+import { initTranslation, isTranslationInitialized, detectLanguage, getPairAvailability, createTranslator, resetTranslation } from './translation-adapter.js';
 
 const DEBUG = false;
 const isTestEnv = typeof globalThis !== 'undefined' && globalThis.__CHAT_SIGNAL_RADAR_TEST__ === true;
@@ -99,6 +100,13 @@ const clusteringModeBadge = document.getElementById('clustering-mode-badge');
 // Fallback notice elements
 const fallbackNotice = document.getElementById('ai-fallback-notice');
 const retryAiBtn = document.getElementById('retry-ai-btn');
+
+// Multilingual consent notice elements
+const multilingualNotice = document.getElementById('multilingual-notice');
+const multilingualMessage = document.getElementById('multilingual-message');
+const translationDownloadBtn = document.getElementById('translation-download-btn');
+const translationDismissBtn = document.getElementById('translation-dismiss-btn');
+const translationProgress = document.getElementById('translation-progress');
 
 // System status panel elements
 const ssAnalysis = document.getElementById('ss-analysis');
@@ -377,6 +385,12 @@ if (!isTestEnv) {
     if (areaName === 'sync' && changes.settings) {
       settings = applyValidatedSettings(changes.settings.newValue);
       updateAiSummaryState();
+      // Multilingual turned off → release translator instances + clear consent.
+      if (!settings.multilingualEnabled) {
+        resetTranslation();
+        translationConsent.dismissedLangs.clear();
+        hideTranslationNotice();
+      }
     }
   });
 }
@@ -1028,6 +1042,144 @@ function isMessageForThisWindow(message, windowId) {
   return message.sourceWindowId === windowId;
 }
 
+// ===========================================================================
+// MULTILINGUAL CHAT (v2.5) — consent flow
+// ==========================================================================
+
+// Per-session consent state. Declined languages re-prompt next session (a new
+// stream may be in a different language); translator instances persist across
+// sessions via the adapter cache.
+const translationConsent = {
+  dismissedLangs: new Set(),
+  promptVisibleFor: null,
+  downloading: false,
+};
+
+// Common chat languages → display names. Unknown tags fall back to the raw tag.
+const LANGUAGE_NAMES = {
+  ar: 'Arabic', de: 'German', en: 'English', es: 'Spanish', fr: 'French',
+  hi: 'Hindi', id: 'Indonesian', it: 'Italian', ja: 'Japanese', ko: 'Korean',
+  ms: 'Malay', nl: 'Dutch', pl: 'Polish', pt: 'Portuguese', ru: 'Russian',
+  th: 'Thai', tl: 'Tagalog', tr: 'Turkish', vi: 'Vietnamese',
+  'zh-CN': 'Chinese (Simplified)', 'zh-TW': 'Chinese (Traditional)', zh: 'Chinese'
+};
+
+// Pure + exported for testing: given a detected language and the current
+// consent state, what should happen?
+//   'none'          — do nothing (feature off, English, dismissed, busy, …)
+//   'silent-create' — pair already downloaded: create without asking
+//   'prompt'        — show the consent notice (pair is downloadable)
+function translationDecision(detectedLang, { enabled, dismissedLangs, downloading, promptVisibleFor, pairAvailability }) {
+  if (!enabled || !detectedLang || detectedLang === 'en') return 'none';
+  if (dismissedLangs.has(detectedLang) || downloading || promptVisibleFor) return 'none';
+  if (pairAvailability === 'available') return 'silent-create';
+  if (pairAvailability === 'downloadable') return 'prompt';
+  return 'none'; // unavailable / downloading / unknown — nothing to offer
+}
+
+// Pure + exported for testing: BCP-47 tag → display name (raw tag as fallback).
+function languageDisplayName(tag) {
+  if (!tag || typeof tag !== 'string') return 'the chat language';
+  return LANGUAGE_NAMES[tag] || LANGUAGE_NAMES[tag.split('-')[0]] || tag;
+}
+
+function showTranslationNotice(lang) {
+  if (!multilingualNotice) return;
+  translationConsent.promptVisibleFor = lang;
+  if (multilingualMessage) multilingualMessage.textContent = `Chat in ${languageDisplayName(lang)} detected — translate it for better clustering and mood? The language model downloads on-device.`;
+  if (translationDownloadBtn) translationDownloadBtn.classList.remove('hidden');
+  if (translationDismissBtn) translationDismissBtn.classList.remove('hidden');
+  if (translationProgress) translationProgress.classList.add('hidden');
+  multilingualNotice.classList.remove('hidden');
+}
+
+function hideTranslationNotice() {
+  translationConsent.promptVisibleFor = null;
+  if (multilingualNotice) multilingualNotice.classList.add('hidden');
+  if (translationDownloadBtn) translationDownloadBtn.classList.add('hidden');
+  if (translationDismissBtn) translationDismissBtn.classList.add('hidden');
+  if (translationProgress) translationProgress.classList.add('hidden');
+}
+
+// Fired from the Download button — the click IS the user gesture Chrome
+// requires for model downloads.
+async function onTranslationDownloadClick() {
+  const lang = translationConsent.promptVisibleFor;
+  if (!lang || translationConsent.downloading) return;
+  translationConsent.downloading = true;
+  if (translationDownloadBtn) translationDownloadBtn.classList.add('hidden');
+  if (translationDismissBtn) translationDismissBtn.classList.add('hidden');
+  if (translationProgress) {
+    translationProgress.textContent = 'Downloading translation model…';
+    translationProgress.classList.remove('hidden');
+  }
+  try {
+    const ok = await createTranslator(lang, (p) => {
+      if (translationProgress) translationProgress.textContent = `Downloading translation model… ${Math.round((p.loaded || 0) * 100)}%`;
+    });
+    if (ok) {
+      hideTranslationNotice();
+      statusText.textContent = `Translation ready for ${languageDisplayName(lang)} chat`;
+    } else {
+      if (translationProgress) translationProgress.textContent = 'Translation model unavailable — chat will be analyzed untranslated.';
+      if (translationDismissBtn) translationDismissBtn.classList.remove('hidden');
+    }
+  } finally {
+    translationConsent.downloading = false;
+  }
+}
+
+function onTranslationDismissClick() {
+  const lang = translationConsent.promptVisibleFor;
+  if (lang) translationConsent.dismissedLangs.add(lang);
+  hideTranslationNotice();
+}
+
+// Detection + consent entry point, fired per message batch (fire-and-forget).
+// Samples a few messages; the first non-English detection wins. Silent when:
+// feature off, detector unavailable, pair already ready (created silently),
+// or the language was dismissed this session.
+async function maybeOfferTranslation(messages) {
+  if (!settings.multilingualEnabled) return;
+  try {
+    if (!isTranslationInitialized()) await initTranslation();
+    const sample = (Array.isArray(messages) ? messages : []).slice(0, 5);
+    for (const msg of sample) {
+      if (!msg || typeof msg.text !== 'string') continue;
+      const lang = await detectLanguage(msg.text);
+      if (!lang || lang === 'en') continue;
+
+      const pairAvailability = await getPairAvailability(lang);
+      const decision = translationDecision(lang, {
+        enabled: settings.multilingualEnabled,
+        dismissedLangs: translationConsent.dismissedLangs,
+        downloading: translationConsent.downloading,
+        promptVisibleFor: translationConsent.promptVisibleFor,
+        pairAvailability,
+      });
+
+      if (decision === 'silent-create') {
+        const ok = await createTranslator(lang);
+        if (ok) statusText.textContent = `Translation ready for ${languageDisplayName(lang)} chat`;
+        return;
+      }
+      if (decision === 'prompt') {
+        showTranslationNotice(lang);
+        return;
+      }
+    }
+  } catch (err) {
+    console.warn('[Sidebar] translation offer failed:', err);
+  }
+}
+
+if (!isTestEnv && translationDownloadBtn) {
+  translationDownloadBtn.addEventListener('click', () => { onTranslationDownloadClick(); });
+}
+if (!isTestEnv && translationDismissBtn) {
+  translationDismissBtn.addEventListener('click', () => { onTranslationDismissClick(); });
+}
+
 // Listen for messages from content script
 if (!isTestEnv) {
   chrome.runtime.onMessage.addListener((message, sender, sendResponse) => {
@@ -1076,6 +1228,10 @@ if (!isTestEnv) {
 
       // Add new messages to accumulator
       allMessages.push(...freshMessages);
+
+      // Multilingual: detect + offer translation consent (fire-and-forget;
+      // silently no-ops when the feature is off or detection is unavailable).
+      maybeOfferTranslation(freshMessages);
 
       // Cap buffer at 2x window size to prevent unbounded growth
       // (keeping 2x allows smooth window expansion without data loss)
@@ -1417,6 +1573,9 @@ function startNewSession() {
   sessionQuestions = [];
   totalMessageCount = 0;
   messageDeduper.reset();
+  // New stream may be in a different language — re-arm the consent prompt.
+  translationConsent.dismissedLangs.clear();
+  hideTranslationNotice();
   sessionSentiment = { positive_count: 0, negative_count: 0, confused_count: 0, neutral_count: 0 };
   currentPlatform = null;
   currentStreamTitle = null;
@@ -1757,6 +1916,8 @@ if (isTestEnv && typeof globalThis !== 'undefined') {
     buildExportFilename,
     pickDisplayBuckets,
     applyValidatedSettings,
+    translationDecision,
+    languageDisplayName,
     isMessageForThisWindow,
     showSessionSummary,
     startInactivityCheck,
