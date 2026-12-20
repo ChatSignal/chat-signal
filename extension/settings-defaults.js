@@ -9,5 +9,6 @@ export const DEFAULT_SETTINGS = {
   moodUpgradeThreshold: 30,
   aiSummariesEnabled: false,
   analysisWindowSize: 500,
-  inactivityTimeout: 120
+  inactivityTimeout: 120,
+  multilingualEnabled: false
 };

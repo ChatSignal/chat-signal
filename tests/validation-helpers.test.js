@@ -185,3 +185,28 @@ describe('createMessageDeduper (duplicate-delivery guard)', () => {
     assert.throws(() => createMessageDeduper(-1), /maxTrackedIds/);
   });
 });
+
+describe('validateSettings — multilingualEnabled (optional boolean)', () => {
+  const baseSettings = {
+    topicMinCount: 5,
+    spamThreshold: 3,
+    duplicateWindow: 30,
+    sentimentSensitivity: 3,
+    moodUpgradeThreshold: 30,
+    aiSummariesEnabled: false,
+    analysisWindowSize: 500,
+    inactivityTimeout: 120
+  };
+
+  it('accepts settings without the key (pre-v2.3 stored settings)', () => {
+    assert.doesNotThrow(() => validateSettings(baseSettings));
+  });
+
+  it('accepts an explicit boolean', () => {
+    assert.doesNotThrow(() => validateSettings({ ...baseSettings, multilingualEnabled: true }));
+  });
+
+  it('rejects a non-boolean when present', () => {
+    assert.throws(() => validateSettings({ ...baseSettings, multilingualEnabled: 'yes' }), /multilingualEnabled/);
+  });
+});
