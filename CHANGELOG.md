@@ -3,7 +3,11 @@
 All notable changes to Chat Signal are documented here. This project
 follows semantic versioning.
 
-## [Unreleased]
+## [2.2.0] — 2026-12-20
+
+Quality, security, and infrastructure release. No user-facing feature
+changes; behavior and privacy posture are unchanged (still 100% local,
+zero network egress).
 
 ### Changed
 - **Repo guidance moved from `CLAUDE.md` to `AGENTS.md`** (the cross-tool
@@ -35,6 +39,12 @@ follows semantic versioning.
   message's embedding vector; exact-text keys make that impossible.
 
 ### Security
+- **Shipped DOMPurify updated 3.4.15 → 3.4.16** in the vendored runtime
+  boundary (`extension/libs/dompurify/purify.min.js`, byte-identical to the
+  npm dist, SHA-256 re-recorded in `VENDORED.md`). 3.4.16 fixes `IN_PLACE`
+  node removal with hooks and `IN_PLACE` sanitization with raw-text roots;
+  this extension's usage (static config, no hooks) does not exercise those
+  paths — carried for hygiene, not exposure.
 - **Removed `web_accessible_resources` from the manifest.** Analysis runs
   entirely in the sidebar's extension-origin context; the content script is
   DOM-only and loads nothing. Exposing `transformers.js`, the ORT wasm, and
@@ -59,6 +69,10 @@ follows semantic versioning.
   via `445a8b1`, `e9bddcc`, `3906104`) instead of showing "Planned".
 
 ### Added
+- **GitHub Actions CI** (`.github/workflows/ci.yml`): JS tests, Rust engine
+  tests, and a full extension build + Playwright smoke on every PR and push
+  to `main`. All third-party actions pinned to commit SHAs; least-privilege
+  permissions.
 - `scripts/smoke-extension.mjs`: Playwright smoke test that loads the real
   unpacked extension in Chromium and verifies WASM + encoder initialization
   from the extension origin. The regression guard for manifest/resource
