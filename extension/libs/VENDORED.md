@@ -12,22 +12,25 @@ sha256sum extension/libs/dompurify/purify.min.js
 
 | File | Version | License | Source | Reproducible via |
 |------|---------|---------|--------|------------------|
-| `dompurify/purify.min.js` | 3.4.15 | Apache-2.0 / MPL-2.0 | [cure53/DOMPurify](https://github.com/cure53/DOMPurify) (npm `dompurify@3.4.15`) | `scripts/vendor-dompurify.sh` |
+| `dompurify/purify.min.js` | 3.4.16 | Apache-2.0 / MPL-2.0 | [cure53/DOMPurify](https://github.com/cure53/DOMPurify) (npm `dompurify@3.4.16`) | `scripts/vendor-dompurify.sh` |
 | `transformers/` (git-ignored, generated) | `@huggingface/transformers` ^3.8.1 | Apache-2.0 | [huggingface/transformers.js](https://github.com/huggingface/transformers.js) | `scripts/vendor-transformers.sh` |
 | `models/Xenova/all-MiniLM-L6-v2/` (git-ignored, generated) | commit `751bff37` | Apache-2.0 | [Xenova/all-MiniLM-L6-v2](https://huggingface.co/Xenova/all-MiniLM-L6-v2) | `scripts/vendor-minilm.sh` |
 
 ## SHA-256
 
 ```
-f263b05369e050fa175d4ecb9c9358eb4253602d510297adfb31df48b2f1c4d5  extension/libs/dompurify/purify.min.js
+2c90a9b46d6463f26038a29b686e82bc91de01fdac9d5229e7cfe3b360134ea2  extension/libs/dompurify/purify.min.js
 ```
 
 `dompurify/purify.min.js` is byte-for-byte identical to the `dist/purify.min.js`
-shipped in npm `dompurify@3.4.15` (verified), so it is fully pinned via
-`package.json` + `package-lock.json`. Bumped from 3.3.1 to 3.4.15 to clear the
-DOMPurify sanitizer advisories affecting <=3.3.1 (including general mutation-XSS
-GHSA-h8r8-wccr-v5f2); 3.4.15 is a non-major update with the same
-`DOMPurify.sanitize(html, config)` API.
+shipped in npm `dompurify@3.4.16` (verified), so it is fully pinned via
+`package.json` + `package-lock.json`. History: bumped from 3.3.1 to 3.4.15 to
+clear the DOMPurify sanitizer advisories affecting <=3.3.1 (including general
+mutation-XSS GHSA-h8r8-wccr-v5f2); 3.4.15 → 3.4.16 keeps the vendored runtime
+boundary aligned with the pinned package — 3.4.16 fixes `IN_PLACE` node
+removal with hooks and `IN_PLACE` sanitization with raw-text roots, which this
+extension's usage (static config, `DOMPurify.sanitize(html, config)`, no
+hooks) does not exercise; carried for dependency hygiene, not exposure.
 
 ## Models — no runtime downloads
 

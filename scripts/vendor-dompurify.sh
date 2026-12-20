@@ -2,9 +2,9 @@
 set -e
 
 # Re-vendor DOMPurify from the pinned npm package into the extension.
-# Version is pinned exactly in package.json ("dompurify": "3.4.15") and locked
-# in package-lock.json, so `npm install` fetches the same bytes every time.
-# After running, verify the hash against extension/libs/VENDORED.md.
+# Version is pinned exactly in package.json and locked in package-lock.json,
+# so `npm ci` fetches the same bytes every time. After running, verify the
+# version and hash against extension/libs/VENDORED.md.
 
 DEST="extension/libs/dompurify"
 SRC="node_modules/dompurify/dist/purify.min.js"
