@@ -9,7 +9,7 @@ import { buildPrototypes, classifyBatch, isSemanticReady, setSemanticMode, setKe
 import { ROUTING_CONFIG } from './routing-config.js';
 import { DEFAULT_SETTINGS } from '../settings-defaults.js';
 import { validateMessages as _validateMessages, validateAnalysisResult as _validateAnalysisResult, validateSettings as _validateSettings, createMessageDeduper } from './utils/ValidationHelpers.js';
-import { initTranslation, isTranslationInitialized, detectLanguage, getPairAvailability, createTranslator, resetTranslation } from './translation-adapter.js';
+import { initTranslation, isTranslationInitialized, detectLanguage, getPairAvailability, createTranslator, translateTexts, resetTranslation } from './translation-adapter.js';
 
 const DEBUG = false;
 const isTestEnv = typeof globalThis !== 'undefined' && globalThis.__CHAT_SIGNAL_RADAR_TEST__ === true;
@@ -527,13 +527,13 @@ async function initWasm() {
 
     // Import the WASM module
     const wasmPath = chrome.runtime.getURL('wasm/wasm_engine.js');
-    const { default: init, cluster_messages, analyze_chat, analyze_chat_with_settings } = await import(wasmPath);
+    const { default: init, cluster_messages, analyze_chat, analyze_chat_with_settings, extract_topics } = await import(wasmPath);
 
     // Initialize WASM
     const wasmBinaryPath = chrome.runtime.getURL('wasm/wasm_engine_bg.wasm');
     await init(wasmBinaryPath);
 
-    wasmModule = { cluster_messages, analyze_chat, analyze_chat_with_settings };
+    wasmModule = { cluster_messages, analyze_chat, analyze_chat_with_settings, extract_topics };
     updateSystemStatus();
 
     // Start encoder loading in background — non-blocking, does not delay WASM analysis
@@ -657,10 +657,15 @@ function processMessages(messages) {
   try {
     // Validate input messages
     validateMessages(messages);
-    
+
+    // Multilingual (v2.5): analysis runs on the translated (English) view so
+    // the English-tuned lexicon/prototypes work; topics, display samples, and
+    // the mood indicator keep the user's ORIGINAL words.
+    const { analysisMessages, translatedToOriginal } = buildAnalysisView(messages);
+
     // Use combined analysis function with settings for spam filtering
     const result = wasmModule.analyze_chat_with_settings(
-      messages,
+      analysisMessages,
       settings.topicMinCount,
       settings.spamThreshold,
       settings.duplicateWindow * 1000  // convert to milliseconds
@@ -668,6 +673,24 @@ function processMessages(messages) {
 
     // Comprehensive validation of WASM output
     validateAnalysisResult(result);
+
+    // Trending topics from ORIGINAL text — emotes and slang must not be
+    // translated away. Falls back to the combined-result topics if the
+    // standalone export is unavailable.
+    if (typeof wasmModule.extract_topics === 'function') {
+      try {
+        const topicsResult = wasmModule.extract_topics(messages, settings.topicMinCount);
+        if (topicsResult && Array.isArray(topicsResult.topics)) {
+          result.topics = topicsResult.topics;
+        }
+      } catch (topicsErr) {
+        console.warn('[Sidebar] standalone topic extraction failed, keeping combined topics:', topicsErr);
+      }
+    }
+
+    // Show the user's own words in cluster samples (translations are for
+    // analysis only).
+    result.buckets = restoreOriginalSamples(result.buckets, translatedToOriginal);
 
     // Update UI
     statusDiv.classList.add('active');
@@ -777,7 +800,7 @@ function processMessages(messages) {
     // Feed messages to encoder and optionally override WASM buckets with semantic routing.
     // Skip when encoder is still loading (encoderLoading) — catch-up encoding runs after init.
     if (encoderReady && !encoderLoading) {
-      scheduleEncode(messages, (batch, embeddings, durationMs) => {
+      scheduleEncode(analysisMessages, (batch, embeddings, durationMs) => {
         // Check if encoding is too slow (WASM backend fallback)
         if (durationMs !== undefined && batch.length > 0) {
           const msPerMessage = durationMs / batch.length;
@@ -794,7 +817,9 @@ function processMessages(messages) {
         // If semantic mode is active and we have embeddings, override bucket display
         if (isSemanticReady() && embeddings) {
           const labels = classifyBatch(batch, embeddings);
-          const semanticBuckets = buildSemanticBuckets(batch, labels);
+          // Semantic classification runs on the translated (English) view;
+          // restore the user's original words for display + export.
+          const semanticBuckets = restoreOriginalSamples(buildSemanticBuckets(batch, labels), translatedToOriginal);
           lastSemanticBuckets = semanticBuckets; // capture for export/save (nit d)
 
           // Override the WASM bucket display with semantic buckets
@@ -1135,21 +1160,74 @@ function onTranslationDismissClick() {
   hideTranslationNotice();
 }
 
-// Detection + consent entry point, fired per message batch (fire-and-forget).
-// Samples a few messages; the first non-English detection wins. Silent when:
-// feature off, detector unavailable, pair already ready (created silently),
-// or the language was dismissed this session.
-async function maybeOfferTranslation(messages) {
-  if (!settings.multilingualEnabled) return;
-  try {
-    if (!isTranslationInitialized()) await initTranslation();
-    const sample = (Array.isArray(messages) ? messages : []).slice(0, 5);
-    for (const msg of sample) {
-      if (!msg || typeof msg.text !== 'string') continue;
-      const lang = await detectLanguage(msg.text);
-      if (!lang || lang === 'en') continue;
+if (!isTestEnv && translationDownloadBtn) {
+  translationDownloadBtn.addEventListener('click', () => { onTranslationDownloadClick(); });
+}
+if (!isTestEnv && translationDismissBtn) {
+  translationDismissBtn.addEventListener('click', () => { onTranslationDismissClick(); });
+}
 
-      const pairAvailability = await getPairAvailability(lang);
+// Detection + translation entry point for a message batch (multilingual mode).
+// Detects each message in parallel, groups non-English messages by language,
+// and translates groups whose pair is already downloaded ('available' — no
+// gesture needed). Downloadable pairs are left untranslated here; the consent
+// flow (maybeOfferTranslationForLang) asks the user. Every failure degrades to
+// the original text.
+async function enrichMessagesWithTranslation(messages) {
+  if (!Array.isArray(messages) || messages.length === 0) return (messages || []).slice();
+
+  try {
+    // Lazy init: probe detector availability once so detectLanguage() can
+    // short-circuit when the detector is unavailable on this machine.
+    if (!isTranslationInitialized()) await initTranslation();
+  } catch (err) {
+    console.warn('[Sidebar] translation init failed:', err);
+  }
+
+  // 1) Detect languages in parallel (null = unknown/unavailable).
+  const langs = await Promise.all(messages.map((m) =>
+    detectLanguage(m && m.text).catch(() => null)
+  ));
+
+  // 2) Group non-English message indexes by language.
+  const byLang = new Map();
+  messages.forEach((m, i) => {
+    const lang = langs[i];
+    if (lang && lang !== 'en') {
+      if (!byLang.has(lang)) byLang.set(lang, []);
+      byLang.get(lang).push(i);
+    }
+  });
+
+  // 3) Translate per language group (serial within a group — one translator
+  // instance per pair; parallel across groups).
+  const translations = new Array(messages.length).fill(null);
+  await Promise.all([...byLang.entries()].map(async ([lang, idxs]) => {
+    try {
+      const availability = await getPairAvailability(lang);
+      if (availability !== 'available') return; // downloadable → consent flow; unavailable → skip
+      const ok = await createTranslator(lang);
+      if (!ok) return;
+      const translated = await translateTexts(idxs.map((i) => messages[i].text), lang);
+      idxs.forEach((msgIdx, k) => { translations[msgIdx] = translated[k]; });
+    } catch (err) {
+      console.warn(`[Sidebar] translation for ${lang} failed:`, err);
+    }
+  }));
+
+  return messages.map((m, i) => ({
+    ...m,
+    lang: langs[i] ?? null,
+    translatedText: translations[i],
+  }));
+}
+
+// Consent offer for a detected non-English language that did not get
+// translated (its pair is downloadable and awaits the user's click).
+function maybeOfferTranslationForLang(lang) {
+  if (!settings.multilingualEnabled || !lang || lang === 'en') return;
+  getPairAvailability(lang)
+    .then((pairAvailability) => {
       const decision = translationDecision(lang, {
         enabled: settings.multilingualEnabled,
         dismissedLangs: translationConsent.dismissedLangs,
@@ -1157,27 +1235,40 @@ async function maybeOfferTranslation(messages) {
         promptVisibleFor: translationConsent.promptVisibleFor,
         pairAvailability,
       });
-
       if (decision === 'silent-create') {
-        const ok = await createTranslator(lang);
-        if (ok) statusText.textContent = `Translation ready for ${languageDisplayName(lang)} chat`;
-        return;
-      }
-      if (decision === 'prompt') {
+        createTranslator(lang).then((ok) => {
+          if (ok) statusText.textContent = `Translation ready for ${languageDisplayName(lang)} chat`;
+        });
+      } else if (decision === 'prompt') {
         showTranslationNotice(lang);
-        return;
       }
-    }
-  } catch (err) {
-    console.warn('[Sidebar] translation offer failed:', err);
-  }
+    })
+    .catch((err) => console.warn('[Sidebar] translation offer failed:', err));
 }
 
-if (!isTestEnv && translationDownloadBtn) {
-  translationDownloadBtn.addEventListener('click', () => { onTranslationDownloadClick(); });
+// Pure + exported for testing: build the analysis view of a message batch —
+// translated text where available (capped to the validator's 1000-char limit),
+// originals otherwise — plus a translatedText → originalText map for restoring
+// the user's own words in UI surfaces.
+function buildAnalysisView(messages) {
+  const translatedToOriginal = new Map();
+  const analysisMessages = (Array.isArray(messages) ? messages : []).map((m) => {
+    if (!m || typeof m !== 'object') return m;
+    const text = m.translatedText || m.text;
+    if (m.translatedText) translatedToOriginal.set(m.translatedText, m.text);
+    return { ...m, text: String(text ?? '').slice(0, 1000) };
+  });
+  return { analysisMessages, translatedToOriginal };
 }
-if (!isTestEnv && translationDismissBtn) {
-  translationDismissBtn.addEventListener('click', () => { onTranslationDismissClick(); });
+
+// Pure + exported for testing: replace translated sample texts with the
+// originals they were translated from (missing keys pass through unchanged).
+function restoreOriginalSamples(buckets, translatedToOriginal) {
+  const restore = (t) => translatedToOriginal.get(t) ?? t;
+  return (buckets || []).map((b) => ({
+    ...b,
+    sample_messages: (b.sample_messages || []).map(restore),
+  }));
 }
 
 // Listen for messages from content script
@@ -1203,51 +1294,75 @@ if (!isTestEnv) {
       // Hide stream ended prompt if showing
       streamEndedPrompt.classList.add('hidden');
 
-      // Track total messages seen this session
-      totalMessageCount += freshMessages.length;
-
-      // Accumulate sentiment from new messages (before adding to rolling window)
-      if (wasmModule && freshMessages.length > 0) {
-        try {
-          const batchResult = wasmModule.analyze_chat_with_settings(
-            freshMessages,
-            settings.topicMinCount,
-            settings.spamThreshold,
-            settings.duplicateWindow * 1000
-          );
-          if (batchResult && batchResult.sentiment_signals) {
-            sessionSentiment.positive_count += batchResult.sentiment_signals.positive_count;
-            sessionSentiment.negative_count += batchResult.sentiment_signals.negative_count;
-            sessionSentiment.confused_count += batchResult.sentiment_signals.confused_count;
-            sessionSentiment.neutral_count += batchResult.sentiment_signals.neutral_count;
-          }
-        } catch (e) {
-          // Ignore errors in batch sentiment, will still process normally
-        }
+      // Multilingual (v2.5): when enabled, detect + translate non-English
+      // messages BEFORE analysis; otherwise messages flow through unchanged.
+      // Both paths converge on appendAndProcess().
+      if (settings.multilingualEnabled) {
+        enrichMessagesWithTranslation(freshMessages)
+          .then((enriched) => appendAndProcess(enriched))
+          .catch((err) => {
+            console.warn('[Sidebar] translation enrichment failed, using originals:', err);
+            appendAndProcess(freshMessages);
+          });
+      } else {
+        appendAndProcess(freshMessages);
       }
-
-      // Add new messages to accumulator
-      allMessages.push(...freshMessages);
-
-      // Multilingual: detect + offer translation consent (fire-and-forget;
-      // silently no-ops when the feature is off or detection is unavailable).
-      maybeOfferTranslation(freshMessages);
-
-      // Cap buffer at 2x window size to prevent unbounded growth
-      // (keeping 2x allows smooth window expansion without data loss)
-      const windowSize = settings.analysisWindowSize || 500;
-      if (allMessages.length > windowSize * 2) {
-        allMessages = allMessages.slice(-(windowSize * 2));
-      }
-
-      // Slice to analysis window and process
-      const windowMessages = allMessages.slice(-windowSize);
-      processMessages(windowMessages);
     }
   });
 
   // Initialize on load
   initWasm();
+}
+
+// Shared tail of the ingestion path: session bookkeeping, consent offer,
+// window management, and analysis. `incoming` messages may carry
+// `lang`/`translatedText` enrichment fields (multilingual mode).
+function appendAndProcess(incoming) {
+  // Track total messages seen this session
+  totalMessageCount += incoming.length;
+
+  // Accumulate sentiment from new messages (before adding to rolling window).
+  // Uses the analysis view so translated messages count with their English
+  // text (the lexicon is English-tuned).
+  if (wasmModule && incoming.length > 0) {
+    try {
+      const { analysisMessages } = buildAnalysisView(incoming);
+      const batchResult = wasmModule.analyze_chat_with_settings(
+        analysisMessages,
+        settings.topicMinCount,
+        settings.spamThreshold,
+        settings.duplicateWindow * 1000
+      );
+      if (batchResult && batchResult.sentiment_signals) {
+        sessionSentiment.positive_count += batchResult.sentiment_signals.positive_count;
+        sessionSentiment.negative_count += batchResult.sentiment_signals.negative_count;
+        sessionSentiment.confused_count += batchResult.sentiment_signals.confused_count;
+        sessionSentiment.neutral_count += batchResult.sentiment_signals.neutral_count;
+      }
+    } catch (e) {
+      // Ignore errors in batch sentiment, will still process normally
+    }
+  }
+
+  // Add messages to accumulator
+  allMessages.push(...incoming);
+
+  // Multilingual consent: offer/download for the first detected non-English
+  // message that did NOT get translated (i.e. its pair is downloadable and
+  // awaits user consent). Silent no-op otherwise.
+  const firstForeign = incoming.find((m) => m && m.lang && m.lang !== 'en' && !m.translatedText);
+  if (firstForeign) maybeOfferTranslationForLang(firstForeign.lang);
+
+  // Cap buffer at 2x window size to prevent unbounded growth
+  // (keeping 2x allows smooth window expansion without data loss)
+  const windowSize = settings.analysisWindowSize || 500;
+  if (allMessages.length > windowSize * 2) {
+    allMessages = allMessages.slice(-(windowSize * 2));
+  }
+
+  // Slice to analysis window and process
+  const windowMessages = allMessages.slice(-windowSize);
+  processMessages(windowMessages);
 }
 
 // ============================================================================
@@ -1918,6 +2033,9 @@ if (isTestEnv && typeof globalThis !== 'undefined') {
     applyValidatedSettings,
     translationDecision,
     languageDisplayName,
+    enrichMessagesWithTranslation,
+    buildAnalysisView,
+    restoreOriginalSamples,
     isMessageForThisWindow,
     showSessionSummary,
     startInactivityCheck,

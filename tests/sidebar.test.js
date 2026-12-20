@@ -526,3 +526,143 @@ describe('languageDisplayName (v2.5)', () => {
     assert.equal(h.languageDisplayName(null), 'the chat language');
   });
 });
+
+describe('buildAnalysisView (v2.5 Phase 19)', () => {
+  async function load() {
+    globalThis.__CHAT_SIGNAL_RADAR_TEST__ = true;
+    setupSidebarDom();
+    await import(`../extension/sidebar/sidebar.js?test=${Date.now()}-${Math.random()}`);
+    return globalThis.ChatSignalRadarSidebar;
+  }
+
+  it('substitutes translated text for analysis and maps it back to originals', async () => {
+    const h = await load();
+    const messages = [
+      { id: 'a', text: 'esto está roto', translatedText: 'This is broken', author: 'x', timestamp: 1 },
+      { id: 'b', text: 'hello world', author: 'y', timestamp: 2 }
+    ];
+    const { analysisMessages, translatedToOriginal } = h.buildAnalysisView(messages);
+    assert.equal(analysisMessages[0].text, 'This is broken');
+    assert.equal(analysisMessages[1].text, 'hello world');
+    assert.equal(translatedToOriginal.get('This is broken'), 'esto está roto');
+    // Originals preserved on the source objects (display/topics use them).
+    assert.equal(messages[0].text, 'esto está roto');
+  });
+
+  it('caps analysis text at the 1000-char validator limit', async () => {
+    const h = await load();
+    const long = 'x'.repeat(1500);
+    const { analysisMessages } = h.buildAnalysisView([{ id: 'a', text: long }]);
+    assert.equal(analysisMessages[0].text.length, 1000);
+  });
+
+  it('handles nullish input', async () => {
+    const h = await load();
+    const { analysisMessages, translatedToOriginal } = h.buildAnalysisView(null);
+    assert.deepEqual(analysisMessages, []);
+    assert.equal(translatedToOriginal.size, 0);
+  });
+});
+
+describe('restoreOriginalSamples (v2.5 Phase 19)', () => {
+  async function load() {
+    globalThis.__CHAT_SIGNAL_RADAR_TEST__ = true;
+    setupSidebarDom();
+    await import(`../extension/sidebar/sidebar.js?test=${Date.now()}-${Math.random()}`);
+    return globalThis.ChatSignalRadarSidebar;
+  }
+
+  it('restores originals in bucket samples, passing through unknown texts', async () => {
+    const h = await load();
+    const map = new Map([['This is broken', 'esto está roto']]);
+    const buckets = [
+      { label: 'Issues/Bugs', count: 2, sample_messages: ['This is broken', 'unknown text'] },
+      { label: 'Questions', count: 0, sample_messages: [] }
+    ];
+    const restored = h.restoreOriginalSamples(buckets, map);
+    assert.deepEqual(restored[0].sample_messages, ['esto está roto', 'unknown text']);
+    assert.deepEqual(restored[1].sample_messages, []);
+    // Input not mutated
+    assert.deepEqual(buckets[0].sample_messages, ['This is broken', 'unknown text']);
+  });
+
+  it('handles nullish buckets', async () => {
+    const h = await load();
+    assert.deepEqual(h.restoreOriginalSamples(null, new Map()), []);
+  });
+});
+
+const { _injectApisForTest, resetTranslation } = await import('../extension/sidebar/translation-adapter.js');
+
+
+describe('enrichMessagesWithTranslation (v2.5 Phase 19)', () => {
+  async function load() {
+    globalThis.__CHAT_SIGNAL_RADAR_TEST__ = true;
+    setupSidebarDom();
+    await import(`../extension/sidebar/sidebar.js?test=${Date.now()}-${Math.random()}`);
+    return globalThis.ChatSignalRadarSidebar;
+  }
+
+  // The translation adapter is a module singleton shared across sidebar test
+  // loads (sidebar.js is cache-bust-reimported, the adapter is not) — reset
+  // its state before every test so cached instances don't leak.
+  function freshApis(overrides = {}) {
+    resetTranslation();
+    const apis = makeApis(overrides);
+    _injectApisForTest(apis);
+    return apis;
+  }
+
+  function makeApis({ detectorAvailable = 'available', translatorAvailability = 'available' } = {}) {
+    return {
+      LanguageDetector: {
+        availability: async () => detectorAvailable,
+        create: async () => ({
+          detect: async (text) => (text.includes('¿') ? [{ detectedLanguage: 'es', confidence: 0.9 }] : [{ detectedLanguage: 'en', confidence: 0.95 }])
+        }),
+      },
+      Translator: {
+        availability: async () => translatorAvailability,
+        create: async () => ({ translate: async (t) => `[en] ${t}` }),
+      },
+    };
+  }
+
+  it('translates non-English messages and keeps English untouched', async () => {
+    const h = await load();
+    _injectApisForTest(makeApis());
+    const out = await h.enrichMessagesWithTranslation([
+      { id: 'a', text: '¿cómo funciona esto?', author: 'x', timestamp: 1 },
+      { id: 'b', text: 'hello world', author: 'y', timestamp: 2 }
+    ]);
+    assert.equal(out[0].lang, 'es');
+    assert.equal(out[0].translatedText, '[en] ¿cómo funciona esto?');
+    assert.equal(out[1].lang, 'en');
+    assert.equal(out[1].translatedText, null);
+    // Original preserved
+    assert.equal(out[0].text, '¿cómo funciona esto?');
+  });
+
+  it('leaves messages untranslated when the pair is only downloadable', async () => {
+    const h = await load();
+    freshApis({ translatorAvailability: 'downloadable' });
+    const out = await h.enrichMessagesWithTranslation([{ id: 'a', text: '¿hola?' }]);
+    assert.equal(out[0].lang, 'es');
+    assert.equal(out[0].translatedText, null); // consent flow handles the ask
+  });
+
+  it('degrades to unknown languages when the detector is unavailable', async () => {
+    const h = await load();
+    freshApis({ detectorAvailable: 'unavailable' });
+    const out = await h.enrichMessagesWithTranslation([{ id: 'a', text: '¿hola?' }]);
+    assert.equal(out[0].lang, null);
+    assert.equal(out[0].translatedText, null);
+    assert.equal(out[0].text, '¿hola?');
+  });
+
+  it('passes empty batches through', async () => {
+    const h = await load();
+    freshApis();
+    assert.deepEqual(await h.enrichMessagesWithTranslation([]), []);
+  });
+});
