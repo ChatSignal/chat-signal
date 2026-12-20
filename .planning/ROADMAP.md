@@ -78,13 +78,15 @@ LanguageDetector unreliable → fallback design).
       per-item translate fallback), `multilingualEnabled` setting
       (optional-boolean validation for pre-existing stored settings),
       +22 tests
-- [ ] Phase 18: Consent UX + settings UI — multilingual toggle in options,
+- [x] Phase 18: Consent UX + settings UI — multilingual toggle in options,
       in-sidebar "download language support" consent (user click →
       `createTranslator()`, download progress, per-session instance cache)
-- [ ] Phase 19: Pipeline integration — translate non-English batches before
-      WASM/MiniLM analysis; original text for topics/display; degradation
-      paths (detector unavailable, download stalled) silently fall back to
-      current behavior
+- [x] Phase 19: Pipeline integration — per-batch enrichment (parallel
+      detection, grouped translation for 'available' pairs), analysis view
+      (translated text) for WASM buckets/sentiment + MiniLM semantic
+      routing, ORIGINAL text for topics (`extract_topics`), cluster
+      samples, session questions, and mood display; degradation =
+      untranslated originals throughout
 - [ ] Phase 20: Fixtures/tests + docs — multilingual fixtures through the
       full pipeline, CWS disclosure updates, Gemma 4 readiness note
       (widen `expectedInputs` when Chrome ~162 ships multilingual Nano)
